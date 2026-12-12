@@ -15,11 +15,12 @@ class FlightLogQueue(private val storage: KeyValue) {
     }
 
     /** Devuelve el id nuevo, o "" si el registro no es válido (menos de 1 s o fuente desconocida); más de 24 h se recorta a 24 h. */
-    fun add(seconds: Int, startedAtIso: String, source: String, projectId: String?, assetId: String?, aircraftSerial: String?): String {
+    fun add(owner: String, seconds: Int, startedAtIso: String, source: String, projectId: String?, assetId: String?, aircraftSerial: String?): String {
         if (seconds < 1 || source !in SOURCES) return ""
         val id = UUID.randomUUID().toString()
         val entry = JSONObject()
             .put("id", id)
+            .put("owner", owner)
             .put("seconds", minOf(seconds, MAX_SECONDS))
             .put("started_at", startedAtIso)
             .put("source", source)
@@ -34,12 +35,27 @@ class FlightLogQueue(private val storage: KeyValue) {
         return id
     }
 
-    /** Los 200 más antiguos (tope del servidor por llamada). */
-    fun pending(): JSONArray = synchronized(LOCK) {
+    /**
+     * Los 200 más antiguos de [owner] más los sin dueño (`owner` vacío o ausente: se encolaron sin sesión), con la forma del RPC:
+     * el campo `owner` no se envía al servidor. Las entradas de otros pilotos no se tocan.
+     */
+    fun pending(owner: String): JSONArray = synchronized(LOCK) {
         val all = load()
         val out = JSONArray()
-        for (i in 0 until minOf(all.length(), MAX_BATCH)) out.put(all.getJSONObject(i))
+        for (i in 0 until all.length()) {
+            if (out.length() >= MAX_BATCH) break
+            val e = all.getJSONObject(i)
+            if (!mine(e, owner)) continue
+            val copy = JSONObject(e.toString())
+            copy.remove("owner")
+            out.put(copy)
+        }
         out
+    }
+
+    private fun mine(e: JSONObject, owner: String): Boolean {
+        val o = e.optString("owner", "")
+        return o.isEmpty() || o == owner
     }
 
     fun ack(ids: Set<String>) {
@@ -55,11 +71,14 @@ class FlightLogQueue(private val storage: KeyValue) {
         }
     }
 
-    /** Segundos de todo lo pendiente (no solo del lote de 200). */
-    fun pendingSeconds(): Int = synchronized(LOCK) {
+    /** Segundos de todo lo pendiente de [owner] y de los sin dueño (no solo del lote de 200). */
+    fun pendingSeconds(owner: String): Int = synchronized(LOCK) {
         val all = load()
         var sum = 0L
-        for (i in 0 until all.length()) sum += all.getJSONObject(i).optInt("seconds", 0)
+        for (i in 0 until all.length()) {
+            val e = all.getJSONObject(i)
+            if (mine(e, owner)) sum += e.optInt("seconds", 0)
+        }
         minOf(sum, Int.MAX_VALUE.toLong()).toInt()
     }
 

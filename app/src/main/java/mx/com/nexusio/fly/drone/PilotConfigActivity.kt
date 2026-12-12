@@ -244,7 +244,7 @@ class PilotConfigActivity : AppCompatActivity() {
             if (hoursToAdd == null || hoursToAdd <= 0.0) return@setOnClickListener
 
             val seconds = Math.round(hoursToAdd * 3600).toInt()
-            val id = if (seconds >= 1) flightQueue.add(seconds, FlightLog.iso(System.currentTimeMillis()), "manual", null, null, null) else ""
+            val id = if (seconds >= 1) flightQueue.add(FlightLog.owner(this), seconds, FlightLog.iso(System.currentTimeMillis()), "manual", null, null, null) else ""
             if (id.isEmpty()) {
                 mostrarToast("Captura una cantidad de horas válida.")
                 return@setOnClickListener
@@ -265,7 +265,7 @@ class PilotConfigActivity : AppCompatActivity() {
     }
 
     private fun actualizarUIHoras() {
-        val pendingFlightHours = flightQueue.pendingSeconds() / 3600.0
+        val pendingFlightHours = flightQueue.pendingSeconds(FlightLog.owner(this)) / 3600.0
         val horasFormat = "%.1f".format(Locale.US, loggedPilotHours + pendingFlightHours)
 
         tvCurrentFlightHours.text = horasFormat

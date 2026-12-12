@@ -25,6 +25,9 @@ private const val TAG = "FlightLog"
 object FlightLog {
     fun queue(ctx: Context): FlightLogQueue = FlightLogQueue(PrefsKeyValue(ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)))
 
+    /** Piloto con sesión (correo en minúsculas); vacío si nadie la tiene. */
+    fun owner(ctx: Context): String = SessionManager.email(ctx).trim().lowercase(Locale.ROOT)
+
     fun iso(ms: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
 
     private class PrefsKeyValue(private val prefs: SharedPreferences) : FlightLogQueue.KeyValue {
@@ -34,7 +37,7 @@ object FlightLog {
 }
 
 /** Alimenta un [FlightTimer] con `KeyIsFlying` y encola cada tramo cerrado (source = "app"). Dueño de escucha propio: no choca con otros escuchas de la pantalla. */
-class FlightLogRecorder(ctx: Context, private val projectId: String?, private val assetId: String?) {
+class FlightLogRecorder(private val ctx: Context, private val projectId: String?, private val assetId: String?) {
     private val queue = FlightLog.queue(ctx)
     private val timer = FlightTimer { System.currentTimeMillis() }
     private val owner = Any()
@@ -61,7 +64,7 @@ class FlightLogRecorder(ctx: Context, private val projectId: String?, private va
     }
 
     private fun enqueue(seg: FlightSegment) {
-        queue.add(seg.seconds, FlightLog.iso(seg.startedAtMs), "app", projectId, assetId, DjiSerials.aircraftSerial() ?: serial)
+        queue.add(FlightLog.owner(ctx), seg.seconds, FlightLog.iso(seg.startedAtMs), "app", projectId, assetId, DjiSerials.aircraftSerial() ?: serial)
     }
 }
 
@@ -77,10 +80,12 @@ object FlightLogUploader {
     fun migrateLegacyHours(ctx: Context) {
         synchronized(migrationLock) {
             val prefs = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val owner = FlightLog.owner(ctx)
+            if (owner.isEmpty()) return // se migra cuando haya un piloto con sesión: se le atribuye a él
             val hours = prefs.getFloat("pending_flight_hours", 0f).toDouble()
             if (hours <= 0.0) return
             val seconds = (hours * 3600).roundToInt()
-            if (seconds >= 1) FlightLog.queue(ctx).add(seconds, FlightLog.iso(System.currentTimeMillis()), "manual", null, null, null)
+            if (seconds >= 1) FlightLog.queue(ctx).add(owner, seconds, FlightLog.iso(System.currentTimeMillis()), "manual", null, null, null)
             prefs.edit().putFloat("pending_flight_hours", 0f).apply()
         }
     }
@@ -93,11 +98,13 @@ object FlightLogUploader {
             try {
                 migrateLegacyHours(app)
                 val queue = FlightLog.queue(app)
-                if (queue.pending().length() == 0) return@Thread
+                val owner = FlightLog.owner(app)
+                if (owner.isEmpty() || queue.pending(owner).length() == 0) return@Thread
                 val token = (SessionManager.freshToken(app, BackendConfig.SUPABASE_URL, BackendConfig.SUPABASE_ANON_KEY) as? SessionManager.Token.Valid)?.value
                     ?: return@Thread
                 val seconds = FlightLogSync.run(
                     queue,
+                    owner,
                     { AppApi.logFlight(BackendConfig.SUPABASE_URL, BackendConfig.SUPABASE_ANON_KEY, token, it) },
                     { Log.w(TAG, "Registro de vuelo descartado por el servidor (400): $it") },
                 )

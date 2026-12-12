@@ -12,10 +12,10 @@ import org.json.JSONObject
  * Devuelve los segundos totales del servidor (`flight_seconds`) de la última respuesta, o null si no se envió nada.
  */
 object FlightLogSync {
-    fun run(queue: FlightLogQueue, send: (JSONArray) -> JSONObject, onDropped: (String) -> Unit): Long? {
+    fun run(queue: FlightLogQueue, owner: String, send: (JSONArray) -> JSONObject, onDropped: (String) -> Unit): Long? {
         var serverSeconds: Long? = null
         while (true) {
-            val batch = queue.pending()
+            val batch = queue.pending(owner)
             if (batch.length() == 0) return serverSeconds
             try {
                 serverSeconds = secondsOf(send(batch)) ?: serverSeconds
