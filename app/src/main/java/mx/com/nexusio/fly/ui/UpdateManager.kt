@@ -46,13 +46,13 @@ class UpdateManager(private val context: Context) {
     fun checkForUpdates(currentVersionCode: Int, isManualCheck: Boolean = false) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val endpoint = "$supabaseUrl/rest/v1/app-releases?select=*&order=version_code.desc&limit=1"
-                val url = URL(endpoint)
-                val connection = url.openConnection() as HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("apikey", anonKey)
-                connection.setRequestProperty("Authorization", "Bearer $anonKey")
-                connection.setRequestProperty("Accept", "application/json")
+                // Se piden todos los releases (no solo el último) para saber si alguno
+                // posterior a la versión instalada es obligatorio.
+                var connection = openReleases("version_code,mandatory,apk_url,version_name")
+                if (connection.responseCode == HttpURLConnection.HTTP_BAD_REQUEST) {
+                    // Producción aún sin la columna `mandatory`: consulta anterior.
+                    connection = openReleases("*")
+                }
 
                 if (connection.responseCode == HttpURLConnection.HTTP_OK) {
                     val response = connection.inputStream.bufferedReader().use { it.readText() }
@@ -63,10 +63,11 @@ class UpdateManager(private val context: Context) {
                         val latestVersionCode = latestUpdate.getInt("version_code")
                         val apkUrl = latestUpdate.getString("apk_url")
                         val vName = latestUpdate.getString("version_name")
+                        val mandatory = requiresMandatoryUpdate(currentVersionCode, jsonArray)
 
                         withContext(Dispatchers.Main) {
                             if (latestVersionCode > currentVersionCode) {
-                                iniciarProcesoDeActualizacion(apkUrl, "nexusapp_v$latestVersionCode.apk", vName)
+                                iniciarProcesoDeActualizacion(apkUrl, "nexusapp_v$latestVersionCode.apk", vName, mandatory)
                             } else if (isManualCheck) {
                                 Toast.makeText(context, "La app ya está en la última versión", Toast.LENGTH_SHORT).show()
                             }
@@ -83,10 +84,32 @@ class UpdateManager(private val context: Context) {
         }
     }
 
+    private fun openReleases(select: String): HttpURLConnection {
+        val endpoint = "$supabaseUrl/rest/v1/app-releases?select=$select&order=version_code.desc"
+        val connection = URL(endpoint).openConnection() as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("apikey", anonKey)
+        connection.setRequestProperty("Authorization", "Bearer $anonKey")
+        connection.setRequestProperty("Accept", "application/json")
+        return connection
+    }
+
+    companion object {
+        /** true si algún release posterior a [currentCode] está marcado `mandatory = true`. */
+        fun requiresMandatoryUpdate(currentCode: Int, releases: JSONArray): Boolean {
+            for (i in 0 until releases.length()) {
+                val r = releases.optJSONObject(i) ?: continue
+                if (r.optInt("version_code", Int.MIN_VALUE) > currentCode &&
+                    r.opt("mandatory") == true) return true
+            }
+            return false
+        }
+    }
+
     // ==========================================
     // 2. FUNCIÓN MAESTRA (Verifica, Limpia y Descarga)
     // ==========================================
-    fun iniciarProcesoDeActualizacion(apkUrl: String, fileName: String, versionDisplay: String) {
+    fun iniciarProcesoDeActualizacion(apkUrl: String, fileName: String, versionDisplay: String, mandatory: Boolean = false) {
         // CAMBIO CLAVE: Usamos la carpeta privada de la app, no la pública
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         val file = File(dir, fileName)
@@ -107,7 +130,7 @@ class UpdateManager(private val context: Context) {
             file.delete() // Si existe pero está corrupto/incompleto, lo borramos
         }
 
-        mostrarDialogoDeProgreso(versionDisplay)
+        mostrarDialogoDeProgreso(versionDisplay, mandatory)
 
         val request = DownloadManager.Request(Uri.parse(apkUrl)).apply {
             setTitle("Actualización Nexus App v$versionDisplay")
@@ -125,7 +148,7 @@ class UpdateManager(private val context: Context) {
     // ==========================================
     // 3. UI DE DESCARGA VISUAL Y CANCELACIÓN
     // ==========================================
-    private fun mostrarDialogoDeProgreso(version: String) {
+    private fun mostrarDialogoDeProgreso(version: String, mandatory: Boolean) {
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(60, 40, 60, 40)
@@ -153,15 +176,17 @@ class UpdateManager(private val context: Context) {
         layout.addView(progressBar)
         layout.addView(progressText)
 
-        progressDialog = AlertDialog.Builder(context, mx.com.nexusio.fly.R.style.Theme_Nexus_Dialog)
+        val builder = AlertDialog.Builder(context, mx.com.nexusio.fly.R.style.Theme_Nexus_Dialog)
             .setTitle("Descargando versión $version")
             .setCancelable(false)
             .setView(layout)
-            .setNegativeButton("CANCELAR") { dialog, _ ->
+        if (!mandatory) {
+            builder.setNegativeButton("CANCELAR") { dialog, _ ->
                 cancelarDescarga()
                 dialog.dismiss()
             }
-            .create()
+        }
+        progressDialog = builder.create()
 
         progressDialog?.show()
     }
