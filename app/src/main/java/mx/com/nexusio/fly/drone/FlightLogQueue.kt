@@ -1,5 +1,6 @@
 package mx.com.nexusio.fly.drone
 
+import mx.com.nexusio.fly.license.LedgerEvent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -14,7 +15,10 @@ class FlightLogQueue(private val storage: KeyValue) {
         fun put(v: String)
     }
 
-    /** Devuelve el id nuevo, o "" si el registro no es válido (menos de 1 s o fuente desconocida); más de 24 h se recorta a 24 h. */
+    /**
+     * Devuelve el id nuevo, o "" si el registro no es válido (menos de 1 s o fuente desconocida); más de 24 h se recorta a 24 h.
+     * El serial del dron se limpia igual que en la bitácora de licencia (vacío → sin serial; más de 128 se recorta).
+     */
     fun add(owner: String, seconds: Int, startedAtIso: String, source: String, projectId: String?, assetId: String?, aircraftSerial: String?): String {
         if (seconds < 1 || source !in SOURCES) return ""
         val id = UUID.randomUUID().toString()
@@ -26,7 +30,7 @@ class FlightLogQueue(private val storage: KeyValue) {
             .put("source", source)
         projectId?.let { entry.put("project_id", it) }
         assetId?.let { entry.put("asset_id", it) }
-        aircraftSerial?.let { entry.put("aircraft_serial", it) }
+        LedgerEvent.cleanSerial(aircraftSerial)?.let { entry.put("aircraft_serial", it) }
         synchronized(LOCK) {
             val all = load()
             all.put(entry)

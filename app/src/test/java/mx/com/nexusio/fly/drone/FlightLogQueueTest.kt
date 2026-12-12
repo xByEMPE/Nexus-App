@@ -113,4 +113,16 @@ class FlightLogQueueTest {
         assertEquals(30, q.pendingSeconds("zz@x.com"))
         assertEquals(1, q.pending("zz@x.com").length())
     }
+
+    @Test fun aircraftSerialIsCleanedLikeTheLicenseLedger() {
+        val q = FlightLogQueue(Mem())
+        q.add(O, 10, iso, "app", null, null, "   ")
+        q.add(O, 10, iso, "app", null, null, "S".repeat(200))
+        // 127 letras + un par sustituto: el corte en 128 partiría el par, así que queda en 127.
+        q.add(O, 10, iso, "app", null, null, "S".repeat(127) + "\uD83D\uDE00" + "X")
+        val p = q.pending(O)
+        assertEquals(false, p.getJSONObject(0).has("aircraft_serial"))
+        assertEquals("S".repeat(128), p.getJSONObject(1).getString("aircraft_serial"))
+        assertEquals("S".repeat(127), p.getJSONObject(2).getString("aircraft_serial"))
+    }
 }

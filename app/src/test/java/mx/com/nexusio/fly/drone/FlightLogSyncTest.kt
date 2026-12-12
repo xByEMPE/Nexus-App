@@ -4,6 +4,7 @@ import mx.com.nexusio.fly.ui.AppApiException
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.IOException
@@ -37,19 +38,56 @@ class FlightLogSyncTest {
     @Test fun badEntryIsDroppedAndGoodOnesSurviveAsAcked() {
         val q = FlightLogQueue(Mem())
         q.add(O, 10, iso, "app", null, null, null)
-        val bad = q.add(O, 20, iso, "app", "badproj", null, null)
+        val bad = q.add(O, 20, iso, "app", null, null, null)
         q.add(O, 30, iso, "app", null, null, null)
         val dropped = mutableListOf<String>()
         val sent = mutableListOf<Int>()
         val r = FlightLogSync.run(q, O, { arr: JSONArray ->
             sent.add(arr.length())
-            for (i in 0 until arr.length()) if (arr.getJSONObject(i).has("project_id")) throw AppApiException(400)
+            for (i in 0 until arr.length()) if (arr.getJSONObject(i).getInt("seconds") == 20) throw AppApiException(400)
             ok(99)
         }, { dropped.add(it) })
         assertEquals(99L, r)
         assertEquals(listOf(bad), dropped)
         assertEquals(0, q.pending(O).length())
+        // Sin referencias que quitar no hay segundo intento.
         assertEquals(listOf(3, 1, 1, 1), sent)
+    }
+
+    @Test fun badReferenceIsRetriedOnceWithoutReferencesKeepingTheId() {
+        val q = FlightLogQueue(Mem())
+        q.add(O, 10, iso, "app", null, null, null)
+        val ref = q.add(O, 20, iso, "app", "badproj", "badasset", "SN-1")
+        val dropped = mutableListOf<String>()
+        val singles = mutableListOf<JSONObject>()
+        val r = FlightLogSync.run(q, O, { arr: JSONArray ->
+            if (arr.length() == 1) singles.add(JSONObject(arr.getJSONObject(0).toString()))
+            for (i in 0 until arr.length()) if (arr.getJSONObject(i).has("project_id")) throw AppApiException(400)
+            ok(30)
+        }, { dropped.add(it) })
+        assertEquals(30L, r)
+        assertEquals(emptyList<String>(), dropped)
+        assertEquals(0, q.pending(O).length())
+        // 1 de la entrada buena + 2 de la mala (con y sin referencias).
+        assertEquals(3, singles.size)
+        val retried = singles.last()
+        assertEquals(ref, retried.getString("id"))
+        assertEquals(20, retried.getInt("seconds"))
+        assertFalse(retried.has("project_id"))
+        assertFalse(retried.has("asset_id"))
+        assertFalse(retried.has("aircraft_serial"))
+    }
+
+    @Test fun badReferenceStillRejectedWithoutReferencesIsDropped() {
+        val q = FlightLogQueue(Mem())
+        val bad = q.add(O, 20, iso, "app", "badproj", null, null)
+        val dropped = mutableListOf<String>()
+        var calls = 0
+        FlightLogSync.run(q, O, { calls++; throw AppApiException(400) }, { dropped.add(it) })
+        assertEquals(listOf(bad), dropped)
+        assertEquals(0, q.pending(O).length())
+        // Lote, la entrada sola y un único reintento sin referencias.
+        assertEquals(3, calls)
     }
 
     @Test fun otherServerErrorsStopAndKeepQueue() {
