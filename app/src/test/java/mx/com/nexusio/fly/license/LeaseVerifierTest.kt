@@ -107,6 +107,8 @@ class LeaseVerifierTest {
         assertNull(LeasePayload.parse(JSONObject(good.toString()).put("held", "x").toString()))
         assertNull(LeasePayload.parse(JSONObject(good.toString()).apply { remove("issued_at") }.toString()))
         assertNull(LeasePayload.parse(JSONObject(good.toString()).put("permits", -1).toString()))
+        assertNull(LeasePayload.parse(JSONObject(good.toString()).put("issued_at", "ayer").toString()))
+        assertNull(LeasePayload.parse(JSONObject(good.toString()).put("issued_at", "2026-12-12T12:00:00").toString()))
         assertNull(LeasePayload.parse("no json"))
         assertNull(LeasePayload.parse("[]"))
     }
@@ -122,5 +124,35 @@ class LeaseVerifierTest {
         assertEquals(true, base.copy(packageCode = "b_integral").allows("three_stop"))
         assertEquals(false, base.copy(packageCode = "b_integral").allows("other"))
         assertEquals(false, base.copy(packageCode = "z_unknown").allows("one_stop"))
+    }
+
+    @Test
+    fun isoTime_parsesServerAndAppFormats() {
+        assertEquals(0L, IsoTime.parseMicros("1970-01-01T00:00:00Z"))
+        assertEquals(0L, IsoTime.parseMicros("1970-01-01T00:00:00+00:00"))
+        assertEquals(0L, IsoTime.parseMicros("1969-12-31T18:00:00-06:00"))
+        assertEquals(123_456L, IsoTime.parseMicros("1970-01-01T00:00:00.123456+00:00"))
+        assertEquals(500_000L, IsoTime.parseMicros("1970-01-01T00:00:00.5Z"))
+        assertEquals(1_000_000L, IsoTime.parseMicros("1970-01-01 00:00:01+0000"))
+        assertEquals(-3_600_000_000L, IsoTime.parseMicros("1970-01-01T00:00:00+01"))
+        // 2026-12-12T12:00:00Z = 1_796_990_400 s (comprobado con java.time en la JVM de pruebas)
+        val expected = java.time.Instant.parse("2026-12-12T12:00:00Z").epochSecond * 1_000_000L
+        assertEquals(expected, IsoTime.parseMicros("2026-12-12T12:00:00+00:00"))
+        assertEquals(expected, IsoTime.parseMicros("2026-12-12T06:00:00-06:00"))
+        assertEquals(
+            java.time.Instant.parse("2024-02-29T23:59:59Z").epochSecond * 1_000_000L,
+            IsoTime.parseMicros("2024-02-29T23:59:59Z")
+        )
+    }
+
+    @Test
+    fun isoTime_rejectsInvalid() {
+        listOf(
+            "", "ayer", "2026-12-12", "2026-12-12T12:00:00", "2026-12-12T12:00Z", "2026-02-29T00:00:00Z",
+            "2026-13-01T00:00:00Z", "2026-12-32T00:00:00Z", "2026-12-12T24:00:00Z", "2026-12-12T12:60:00Z",
+            "2026-12-12T12:00:60Z", "2026-12-12T12:00:00+19:00", "2026-12-12T12:00:00+05:60",
+            "2026-12-12T12:00:00.Z", "2026-12-12T12:00:00.1234567890Z", " 2026-12-12T12:00:00Z",
+            "2026-12-12T12:00:00Z ", "٢٠٢٦-12-12T12:00:00Z",
+        ).forEach { assertNull(it, IsoTime.parseMicros(it)) }
     }
 }

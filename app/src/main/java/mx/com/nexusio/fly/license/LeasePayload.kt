@@ -18,6 +18,7 @@ data class LeasePayload(
     val available: Int,
     /** asset_id → estado del uso en el servidor (`reserved`, `completed`, `confirmed`). */
     val held: Map<String, String>,
+    /** Instante ISO-8601 con zona (siempre interpretable: [parse] rechaza el lote si no lo es). */
     val issuedAt: String,
 ) {
 
@@ -62,7 +63,7 @@ data class LeasePayload(
                 machinesConfirmed = count(o, "machines_confirmed") ?: return null,
                 available = count(o, "available") ?: return null,
                 held = held,
-                issuedAt = str(o, "issued_at") ?: return null,
+                issuedAt = str(o, "issued_at")?.takeIf { IsoTime.parseMicros(it) != null } ?: return null,
             )
         }
 
@@ -77,5 +78,55 @@ data class LeasePayload(
             }
             return if (n in 0..Int.MAX_VALUE) n.toInt() else null
         }
+    }
+}
+
+/**
+ * Instantes ISO-8601 con zona, como los escribe Postgres en JSON (`2026-12-12T12:00:00.123456+00:00`) o la app
+ * (`...Z`). Escrito a mano porque `java.time` pide API 26 y la app soporta 24.
+ */
+internal object IsoTime {
+    private val RE = Regex(
+        """(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:([Zz])|([+-])(\d{2})(?::?(\d{2}))?)"""
+    )
+
+    /** Microsegundos desde 1970-01-01T00:00Z, o `null` si el texto no es un instante válido. Nunca lanza. */
+    fun parseMicros(s: String): Long? {
+        val m = RE.matchEntire(s) ?: return null
+        val g = m.groupValues
+        val y = g[1].toInt()
+        val mo = g[2].toInt()
+        val d = g[3].toInt()
+        val h = g[4].toInt()
+        val mi = g[5].toInt()
+        val se = g[6].toInt()
+        if (mo !in 1..12 || d !in 1..daysInMonth(y, mo) || h > 23 || mi > 59 || se > 59) return null
+        val micros = g[7].padEnd(6, '0').take(6).toLong()
+        val offsetSec = if (g[8].isNotEmpty()) 0 else {
+            val oh = g[10].toInt()
+            val om = g[11].ifEmpty { "0" }.toInt()
+            if (oh > 18 || om > 59) return null
+            (oh * 3600 + om * 60) * (if (g[9] == "-") -1 else 1)
+        }
+        val secs = daysFromCivil(y, mo, d) * 86_400L + h * 3600 + mi * 60 + se - offsetSec
+        return secs * 1_000_000L + micros
+    }
+
+    private fun isLeap(y: Int) = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+
+    private fun daysInMonth(y: Int, m: Int) = when (m) {
+        2 -> if (isLeap(y)) 29 else 28
+        4, 6, 9, 11 -> 30
+        else -> 31
+    }
+
+    /** Días desde 1970-01-01 (algoritmo `days_from_civil` de H. Hinnant). */
+    private fun daysFromCivil(year: Int, m: Int, d: Int): Long {
+        val y = (if (m <= 2) year - 1 else year).toLong()
+        val era = (if (y >= 0) y else y - 399) / 400
+        val yoe = y - era * 400
+        val doy = (153 * (m + (if (m > 2) -3 else 9)) + 2) / 5 + d - 1
+        val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146_097 + doe - 719_468
     }
 }

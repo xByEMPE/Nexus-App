@@ -23,6 +23,10 @@ class LicenseLedgerTest {
     private val key = Ed25519PrivateKeyParameters(SecureRandom())
     private val publicKey = b64(key.generatePublicKey().encoded)
 
+    /** Ids de turbina y de evento con forma de UUID, como los exige license_sync. */
+    private fun t(n: Int) = "00000000-0000-4000-8000-%012d".format(n)
+    private fun e(n: Int) = "10000000-0000-4000-8000-%012d".format(n)
+
     private fun b64(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
     private fun signRaw(json: String, k: Ed25519PrivateKeyParameters = key): SignedLease {
@@ -40,6 +44,7 @@ class LicenseLedgerTest {
         installId: String = install,
         rcSerial: String = rc,
         k: Ed25519PrivateKeyParameters = key,
+        issuedAt: String = at,
     ): SignedLease {
         val o = JSONObject()
             .put("v", 1)
@@ -58,7 +63,7 @@ class LicenseLedgerTest {
             .put("held", JSONArray().apply {
                 held.forEach { (a, s) -> put(JSONObject().put("asset_id", a).put("state", s)) }
             })
-            .put("issued_at", at)
+            .put("issued_at", issuedAt)
         return signRaw(o.toString(), k)
     }
 
@@ -75,24 +80,24 @@ class LicenseLedgerTest {
         val ledger = LicenseLedger(project, publicKey)
         assertNull(ledger.lease())
         assertEquals(0, ledger.freePermits())
-        assertEquals(denied(DenyReason.NO_LEASE), ledger.canStart("T1", "one_stop", rc))
-        assertEquals(denied(DenyReason.NO_LEASE), ledger.recordReserved("T1", "one_stop", rc, null, at, "e1"))
+        assertEquals(denied(DenyReason.NO_LEASE), ledger.canStart(t(1), "one_stop", rc))
+        assertEquals(denied(DenyReason.NO_LEASE), ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1)))
         assertTrue(ledger.events().isEmpty())
     }
 
     @Test
     fun methodOutsidePackage_denied() {
         val ledger = ledgerWith(lease("L1", 2, pkg = "a_three_stop"))
-        assertEquals(denied(DenyReason.METHOD_NOT_IN_PACKAGE), ledger.canStart("T1", "one_stop", rc))
-        assertEquals(StartDecision.Allowed, ledger.canStart("T1", "three_stop", rc))
+        assertEquals(denied(DenyReason.METHOD_NOT_IN_PACKAGE), ledger.canStart(t(1), "one_stop", rc))
+        assertEquals(StartDecision.Allowed, ledger.canStart(t(1), "three_stop", rc))
     }
 
     @Test
     fun wrongOrMissingRc_denied() {
         val ledger = ledgerWith(lease("L1", 2))
-        assertEquals(denied(DenyReason.RC_NOT_CONNECTED), ledger.canStart("T1", "one_stop", null))
-        assertEquals(denied(DenyReason.WRONG_RC), ledger.canStart("T1", "one_stop", "RC-2"))
-        assertEquals(denied(DenyReason.WRONG_RC), ledger.recordReserved("T1", "one_stop", "RC-2", null, at, "e1"))
+        assertEquals(denied(DenyReason.RC_NOT_CONNECTED), ledger.canStart(t(1), "one_stop", null))
+        assertEquals(denied(DenyReason.WRONG_RC), ledger.canStart(t(1), "one_stop", "RC-2"))
+        assertEquals(denied(DenyReason.WRONG_RC), ledger.recordReserved(t(1), "one_stop", "RC-2", null, at, e(1)))
         assertTrue(ledger.events().isEmpty())
         assertEquals(2, ledger.freePermits())
     }
@@ -100,51 +105,51 @@ class LicenseLedgerTest {
     @Test
     fun newTurbine_consumesPermit() {
         val ledger = ledgerWith(lease("L1", 2))
-        assertEquals(StartDecision.Allowed, ledger.recordReserved("T1", "one_stop", rc, "AC-1", at, "e1"))
+        assertEquals(StartDecision.Allowed, ledger.recordReserved(t(1), "one_stop", rc, "AC-1", at, e(1)))
         assertEquals(1, ledger.freePermits())
         assertEquals(
-            listOf(LedgerEvent("e1", "L1", "T1", "reserved", "one_stop", at, "AC-1")),
+            listOf(LedgerEvent(e(1), "L1", t(1), "reserved", "one_stop", at, "AC-1")),
             ledger.events()
         )
-        assertTrue(ledger.isHeld("T1"))
+        assertTrue(ledger.isHeld(t(1)))
 
-        assertEquals(StartDecision.Allowed, ledger.recordReserved("T1", "one_stop", rc, "AC-1", at, "e1b"))
+        assertEquals(StartDecision.Allowed, ledger.recordReserved(t(1), "one_stop", rc, "AC-1", at, e(101)))
         assertEquals(1, ledger.freePermits())
         assertEquals(1, ledger.events().size)
     }
 
     @Test
     fun heldTurbine_alwaysAllowed() {
-        val ledger = ledgerWith(lease("L1", 0, held = mapOf("T9" to "reserved")))
-        assertTrue(ledger.isHeld("T9"))
-        assertEquals(StartDecision.Allowed, ledger.canStart("T9", "one_stop", rc))
-        assertEquals(StartDecision.Allowed, ledger.recordReserved("T9", "one_stop", rc, null, at, "e1"))
+        val ledger = ledgerWith(lease("L1", 0, held = mapOf(t(9) to "reserved")))
+        assertTrue(ledger.isHeld(t(9)))
+        assertEquals(StartDecision.Allowed, ledger.canStart(t(9), "one_stop", rc))
+        assertEquals(StartDecision.Allowed, ledger.recordReserved(t(9), "one_stop", rc, null, at, e(1)))
         assertTrue(ledger.events().isEmpty())
         assertEquals(0, ledger.freePermits())
-        assertEquals(denied(DenyReason.NO_PERMITS), ledger.canStart("T1", "one_stop", rc))
+        assertEquals(denied(DenyReason.NO_PERMITS), ledger.canStart(t(1), "one_stop", rc))
     }
 
     @Test
     fun noPermits_denied() {
         val ledger = ledgerWith(lease("L1", 1))
-        assertEquals(StartDecision.Allowed, ledger.recordReserved("T1", "one_stop", rc, null, at, "e1"))
+        assertEquals(StartDecision.Allowed, ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1)))
         assertEquals(0, ledger.freePermits())
-        assertEquals(denied(DenyReason.NO_PERMITS), ledger.canStart("T2", "one_stop", rc))
-        assertEquals(denied(DenyReason.NO_PERMITS), ledger.recordReserved("T2", "one_stop", rc, null, at, "e2"))
+        assertEquals(denied(DenyReason.NO_PERMITS), ledger.canStart(t(2), "one_stop", rc))
+        assertEquals(denied(DenyReason.NO_PERMITS), ledger.recordReserved(t(2), "one_stop", rc, null, at, e(2)))
         assertEquals(1, ledger.events().size)
     }
 
     @Test
     fun ledger_reportedLeaseBlocksNewTurbines() {
         val ledger = ledgerWith(lease("L1", 5))
-        ledger.recordReserved("T1", "one_stop", rc, null, at, "e1")
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
         assertFalse(ledger.isReported())
         val report = ledger.buildReport()
         assertEquals("L1", report!!.leaseId)
         assertTrue(ledger.isReported())
-        assertEquals(denied(DenyReason.NEEDS_SYNC), ledger.canStart("T2", "one_stop", rc))
-        assertEquals(denied(DenyReason.NEEDS_SYNC), ledger.recordReserved("T2", "one_stop", rc, null, at, "e2"))
-        assertEquals(StartDecision.Allowed, ledger.canStart("T1", "one_stop", rc))
+        assertEquals(denied(DenyReason.NEEDS_SYNC), ledger.canStart(t(2), "one_stop", rc))
+        assertEquals(denied(DenyReason.NEEDS_SYNC), ledger.recordReserved(t(2), "one_stop", rc, null, at, e(2)))
+        assertEquals(StartDecision.Allowed, ledger.canStart(t(1), "one_stop", rc))
         // Sin respuesta, el siguiente reporte vuelve a mandar lo mismo (no se pierde nada)
         assertEquals(report, ledger.buildReport())
     }
@@ -152,24 +157,24 @@ class LicenseLedgerTest {
     @Test
     fun adopt_acksSentEventsOnly() {
         val ledger = ledgerWith(lease("L1", 2))
-        ledger.recordReserved("T1", "one_stop", rc, null, at, "e1")
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
         val sent = ledger.buildReport()!!
-        assertEquals(listOf("e1"), sent.events.map { it.clientEventId })
-        assertTrue(ledger.recordCompleted("T1", "one_stop", null, at, "e2"))
+        assertEquals(listOf(e(1)), sent.events.map { it.clientEventId })
+        assertTrue(ledger.recordCompleted(t(1), "one_stop", null, at, e(2)))
 
-        assertTrue(ledger.adopt(lease("L2", 2, held = mapOf("T1" to "reserved")), sent, install, rc))
+        assertTrue(ledger.adopt(lease("L2", 2, held = mapOf(t(1) to "reserved")), sent, install, rc))
         assertEquals("L2", ledger.lease()!!.leaseId)
         assertFalse(ledger.isReported())
-        assertEquals(listOf("e2"), ledger.events().map { it.clientEventId })
+        assertEquals(listOf(e(2)), ledger.events().map { it.clientEventId })
         assertEquals("L1", ledger.events().single().leaseId)
         // La reserva local ya enviada se suelta: la cubre `held` y no gasta del lote nuevo
-        assertTrue(ledger.isHeld("T1"))
+        assertTrue(ledger.isHeld(t(1)))
         assertEquals(2, ledger.freePermits())
-        assertEquals(StartDecision.Allowed, ledger.canStart("T2", "one_stop", rc))
+        assertEquals(StartDecision.Allowed, ledger.canStart(t(2), "one_stop", rc))
 
         val next = ledger.buildReport()!!
         assertEquals("L1", next.leaseId)
-        assertEquals(listOf("e2"), next.events.map { it.clientEventId })
+        assertEquals(listOf(e(2)), next.events.map { it.clientEventId })
         // Era el lote viejo: el vigente no queda reportado
         assertFalse(ledger.isReported())
     }
@@ -178,30 +183,30 @@ class LicenseLedgerTest {
     fun adopt_keepsUnsentReservations() {
         // Un evento de un lote viejo se reporta primero; el servidor devuelve el mismo lote abierto.
         val ledger = ledgerWith(lease("L1", 3))
-        ledger.recordReserved("T1", "one_stop", rc, null, at, "e1")
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
         val sent1 = ledger.buildReport()!!
-        ledger.recordCompleted("T1", "one_stop", null, at, "e2")
-        assertTrue(ledger.adopt(lease("L2", 3, held = mapOf("T1" to "reserved")), sent1, install, rc))
-        ledger.recordReserved("T2", "one_stop", rc, null, at, "e3")
+        ledger.recordCompleted(t(1), "one_stop", null, at, e(2))
+        assertTrue(ledger.adopt(lease("L2", 3, held = mapOf(t(1) to "reserved")), sent1, install, rc))
+        ledger.recordReserved(t(2), "one_stop", rc, null, at, e(3))
         assertEquals(2, ledger.freePermits())
 
         val older = ledger.buildReport()!!
         assertEquals(Report("L1", listOf(ledger.events()[0])), older)
-        assertTrue(ledger.adopt(lease("L2", 3, held = mapOf("T1" to "confirmed")), older, install, rc))
-        assertEquals(listOf("e3"), ledger.events().map { it.clientEventId })
-        assertTrue(ledger.isHeld("T2"))
+        assertTrue(ledger.adopt(lease("L2", 3, held = mapOf(t(1) to "confirmed")), older, install, rc))
+        assertEquals(listOf(e(3)), ledger.events().map { it.clientEventId })
+        assertTrue(ledger.isHeld(t(2)))
         assertEquals(2, ledger.freePermits())
 
         val current = ledger.buildReport()!!
         assertEquals("L2", current.leaseId)
-        assertEquals(listOf("e3"), current.events.map { it.clientEventId })
+        assertEquals(listOf(e(3)), current.events.map { it.clientEventId })
         assertTrue(ledger.isReported())
     }
 
     @Test
     fun adopt_rejectsForeignLease() {
         val ledger = ledgerWith(lease("L1", 2))
-        ledger.recordReserved("T1", "one_stop", rc, null, at, "e1")
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
         val sent = ledger.buildReport()!!
         val before = ledger.toJson().toString()
 
@@ -222,32 +227,32 @@ class LicenseLedgerTest {
     @Test
     fun refused_acksAndClearsLease() {
         val ledger = ledgerWith(lease("L1", 2))
-        ledger.recordReserved("T1", "one_stop", rc, null, at, "e1")
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
         val sent = ledger.buildReport()
         ledger.acknowledgeRefused(sent)
         assertTrue(ledger.events().isEmpty())
         assertNull(ledger.lease())
-        assertFalse(ledger.isHeld("T1"))
+        assertFalse(ledger.isHeld(t(1)))
         assertNull(ledger.buildReport())
-        assertEquals(denied(DenyReason.NO_LEASE), ledger.canStart("T1", "one_stop", rc))
+        assertEquals(denied(DenyReason.NO_LEASE), ledger.canStart(t(1), "one_stop", rc))
     }
 
     @Test
     fun refused_keepsEventsNotSent() {
         val ledger = ledgerWith(lease("L1", 2))
-        ledger.recordReserved("T1", "one_stop", rc, null, at, "e1")
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
         val sent = ledger.buildReport()
-        ledger.recordCompleted("T1", "one_stop", null, at, "e2")
+        ledger.recordCompleted(t(1), "one_stop", null, at, e(2))
         ledger.acknowledgeRefused(sent)
         assertNull(ledger.lease())
         assertEquals(Report("L1", ledger.events()), ledger.buildReport())
-        assertEquals(listOf("e2"), ledger.events().map { it.clientEventId })
+        assertEquals(listOf(e(2)), ledger.events().map { it.clientEventId })
     }
 
     @Test
     fun clearLease_keepsJournal() {
         val ledger = ledgerWith(lease("L1", 2))
-        ledger.recordReserved("T1", "one_stop", rc, null, at, "e1")
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
         ledger.clearLease()
         assertNull(ledger.lease())
         assertFalse(ledger.isReported())
@@ -279,29 +284,29 @@ class LicenseLedgerTest {
 
     @Test
     fun recordCompleted_oncePerTurbineAndLease() {
-        val ledger = ledgerWith(lease("L1", 3, held = mapOf("T8" to "completed", "T9" to "confirmed", "T7" to "reserved")))
-        ledger.recordReserved("T1", "one_stop", rc, null, at, "e1")
-        assertTrue(ledger.recordCompleted("T1", "one_stop", "AC-1", at, "e2"))
-        assertFalse(ledger.recordCompleted("T1", "one_stop", "AC-1", at, "e3"))
-        assertFalse(ledger.recordCompleted("T8", "one_stop", null, at, "e4"))
-        assertFalse(ledger.recordCompleted("T9", "one_stop", null, at, "e5"))
-        assertTrue(ledger.recordCompleted("T7", "one_stop", null, at, "e6"))
-        assertEquals(listOf("e1", "e2", "e6"), ledger.events().map { it.clientEventId })
-        assertEquals(LedgerEvent("e2", "L1", "T1", "completed", "one_stop", at, "AC-1"), ledger.events()[1])
+        val ledger = ledgerWith(lease("L1", 3, held = mapOf(t(8) to "completed", t(9) to "confirmed", t(7) to "reserved")))
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
+        assertTrue(ledger.recordCompleted(t(1), "one_stop", "AC-1", at, e(2)))
+        assertFalse(ledger.recordCompleted(t(1), "one_stop", "AC-1", at, e(3)))
+        assertFalse(ledger.recordCompleted(t(8), "one_stop", null, at, e(4)))
+        assertFalse(ledger.recordCompleted(t(9), "one_stop", null, at, e(5)))
+        assertTrue(ledger.recordCompleted(t(7), "one_stop", null, at, e(6)))
+        assertEquals(listOf(e(1), e(2), e(6)), ledger.events().map { it.clientEventId })
+        assertEquals(LedgerEvent(e(2), "L1", t(1), "completed", "one_stop", at, "AC-1"), ledger.events()[1])
         // Sin lote no hay con qué reportarlo
         ledger.clearLease()
-        assertFalse(ledger.recordCompleted("T2", "one_stop", null, at, "e7"))
+        assertFalse(ledger.recordCompleted(t(2), "one_stop", null, at, e(7)))
     }
 
     @Test
     fun freePermits_neverNegative() {
         val ledger = ledgerWith(lease("L1", 2))
-        ledger.recordReserved("T1", "one_stop", rc, null, at, "e1")
-        ledger.recordReserved("T2", "one_stop", rc, null, at, "e2")
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
+        ledger.recordReserved(t(2), "one_stop", rc, null, at, e(2))
         // El mismo lote vuelve con menos permisos (sin reporte): las reservas siguen pendientes
         assertTrue(ledger.adopt(lease("L1", 1), null, install, rc))
         assertEquals(0, ledger.freePermits())
-        assertEquals(denied(DenyReason.NO_PERMITS), ledger.canStart("T3", "one_stop", rc))
+        assertEquals(denied(DenyReason.NO_PERMITS), ledger.canStart(t(3), "one_stop", rc))
     }
 
     @Test
@@ -309,8 +314,8 @@ class LicenseLedgerTest {
         val r = Report(
             "L1",
             listOf(
-                LedgerEvent("e1", "L1", "T1", "reserved", "one_stop", at, "AC-1"),
-                LedgerEvent("e2", "L1", "T1", "completed", "three_stop", at, null),
+                LedgerEvent(e(1), "L1", t(1), "reserved", "one_stop", at, "AC-1"),
+                LedgerEvent(e(2), "L1", t(1), "completed", "three_stop", at, null),
             )
         )
         val o = r.toJson()
@@ -320,8 +325,8 @@ class LicenseLedgerTest {
         assertEquals(2, evs.length())
         val e1 = evs.getJSONObject(0)
         assertEquals(setOf("client_event_id", "asset_id", "type", "method", "at", "aircraft_serial"), e1.keySet())
-        assertEquals("e1", e1.getString("client_event_id"))
-        assertEquals("T1", e1.getString("asset_id"))
+        assertEquals(e(1), e1.getString("client_event_id"))
+        assertEquals(t(1), e1.getString("asset_id"))
         assertEquals("reserved", e1.getString("type"))
         assertEquals("one_stop", e1.getString("method"))
         assertEquals(at, e1.getString("at"))
@@ -334,27 +339,27 @@ class LicenseLedgerTest {
     @Test
     fun buildReport_capsAtServerLimit() {
         val ledger = ledgerWith(lease("L1", 600))
-        repeat(501) { ledger.recordReserved("T$it", "one_stop", rc, null, at, "e$it") }
+        repeat(501) { ledger.recordReserved(t(it), "one_stop", rc, null, at, e(it)) }
         val r = ledger.buildReport()!!
         assertEquals(500, r.events.size)
-        assertEquals("e0", r.events.first().clientEventId)
+        assertEquals(e(0), r.events.first().clientEventId)
     }
 
     @Test
     fun ledger_roundTripsJson() {
-        val ledger = ledgerWith(lease("L1", 3, held = mapOf("T9" to "completed")))
-        ledger.recordReserved("T1", "one_stop", rc, "AC-1", at, "e1")
-        ledger.recordCompleted("T1", "one_stop", null, at, "e2")
+        val ledger = ledgerWith(lease("L1", 3, held = mapOf(t(9) to "completed")))
+        ledger.recordReserved(t(1), "one_stop", rc, "AC-1", at, e(1))
+        ledger.recordCompleted(t(1), "one_stop", null, at, e(2))
         ledger.buildReport()
 
         val copy = LicenseLedger.fromJson(ledger.toJson(), project, publicKey)
         assertEquals(ledger.lease(), copy.lease())
         assertEquals(ledger.events(), copy.events())
         assertTrue(copy.isReported())
-        assertTrue(copy.isHeld("T1"))
-        assertTrue(copy.isHeld("T9"))
+        assertTrue(copy.isHeld(t(1)))
+        assertTrue(copy.isHeld(t(9)))
         assertEquals(2, copy.freePermits())
-        assertEquals(denied(DenyReason.NEEDS_SYNC), copy.canStart("T2", "one_stop", rc))
+        assertEquals(denied(DenyReason.NEEDS_SYNC), copy.canStart(t(2), "one_stop", rc))
         assertEquals(ledger.toJson().toString(), copy.toJson().toString())
         // Y sobrevive a texto (como lo guarda LicenseStore)
         val again = LicenseLedger.fromJson(JSONObject(ledger.toJson().toString()), project, publicKey)
@@ -365,7 +370,7 @@ class LicenseLedgerTest {
     @Test
     fun fromJson_dropsLeaseThatDoesNotVerify() {
         val ledger = ledgerWith(lease("L1", 3))
-        ledger.recordReserved("T1", "one_stop", rc, null, at, "e1")
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
         val state = ledger.toJson()
 
         val otherKey = b64(Ed25519PrivateKeyParameters(SecureRandom()).generatePublicKey().encoded)
@@ -389,10 +394,135 @@ class LicenseLedgerTest {
         assertNull(b.lease())
         assertNotNull(a.lease())
 
-        a.recordReserved("T1", "one_stop", rc, null, at, "e1")
+        a.recordReserved(t(1), "one_stop", rc, null, at, e(1))
         assertEquals(1, a.freePermits())
         assertEquals(0, b.freePermits())
-        assertFalse(b.isHeld("T1"))
-        assertEquals(denied(DenyReason.NO_LEASE), b.canStart("T1", "one_stop", rc))
+        assertFalse(b.isHeld(t(1)))
+        assertEquals(denied(DenyReason.NO_LEASE), b.canStart(t(1), "one_stop", rc))
+    }
+
+    // --- Fix round 1: eventos que el servidor rechazaría y lotes repetidos ---
+
+    @Test
+    fun recordReserved_rejectsUnreportableEvents() {
+        val ledger = ledgerWith(lease("L1", 2))
+        val invalid = denied(DenyReason.INVALID_EVENT)
+        assertEquals(invalid, ledger.recordReserved(t(1), "one_stop", rc, null, at, "e1"))
+        assertEquals(invalid, ledger.recordReserved("T1", "one_stop", rc, null, at, e(1)))
+        assertEquals(invalid, ledger.recordReserved(t(1), "one_stop", rc, null, "", e(1)))
+        assertEquals(invalid, ledger.recordReserved(t(1), "one_stop", rc, null, "ayer", e(1)))
+        assertEquals(invalid, ledger.recordReserved(t(1), "one_stop", rc, null, "2026-13-01T00:00:00Z", e(1)))
+        assertEquals(invalid, ledger.recordReserved(t(1), "one_stop", rc, null, "2026-12-12T12:00:00", e(1)))
+        assertEquals(denied(DenyReason.METHOD_NOT_IN_PACKAGE), ledger.recordReserved(t(1), "ONE_STOP", rc, null, at, e(1)))
+        assertTrue(ledger.events().isEmpty())
+        assertFalse(ledger.isHeld(t(1)))
+        assertEquals(2, ledger.freePermits())
+        assertEquals(StartDecision.Allowed, ledger.recordReserved(t(1), "one_stop", rc, null, "2026-12-12T06:00:00.123-06:00", e(1)))
+        assertEquals(1, ledger.events().size)
+    }
+
+    @Test
+    fun recordReserved_heldTurbineStaysAllowedEvenWithBadEventId() {
+        // No se agrega evento, así que un id malo no debe dejar en tierra al piloto
+        val ledger = ledgerWith(lease("L1", 0, held = mapOf(t(9) to "reserved")))
+        assertEquals(StartDecision.Allowed, ledger.recordReserved(t(9), "one_stop", rc, null, "x", "x"))
+        assertTrue(ledger.events().isEmpty())
+    }
+
+    @Test
+    fun recordCompleted_rejectsUnreportableEvents() {
+        val ledger = ledgerWith(lease("L1", 2))
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
+        assertFalse(ledger.recordCompleted(t(1), "other", null, at, e(2)))
+        assertFalse(ledger.recordCompleted(t(1), "", null, at, e(2)))
+        assertFalse(ledger.recordCompleted(t(1), "one_stop", null, at, "e2"))
+        assertFalse(ledger.recordCompleted("T1", "one_stop", null, at, e(2)))
+        assertFalse(ledger.recordCompleted(t(1), "one_stop", null, "", e(2)))
+        assertFalse(ledger.recordCompleted(t(1), "one_stop", null, "2026-02-29T00:00:00Z", e(2)))
+        assertEquals(listOf(e(1)), ledger.events().map { it.clientEventId })
+        assertTrue(ledger.recordCompleted(t(1), "one_stop", null, at, e(2)))
+    }
+
+    @Test
+    fun longAircraftSerial_isTruncatedAndBlankIsNull() {
+        val ledger = ledgerWith(lease("L1", 3))
+        ledger.recordReserved(t(1), "one_stop", rc, "S".repeat(200), at, e(1))
+        assertEquals("S".repeat(128), ledger.events()[0].aircraftSerial)
+        ledger.recordReserved(t(2), "one_stop", rc, "   ", at, e(2))
+        assertNull(ledger.events()[1].aircraftSerial)
+        // Sin partir un emoji (par sustituto) en el corte
+        ledger.recordCompleted(t(1), "one_stop", "S".repeat(127) + "\uD83D\uDE81" + "X", at, e(3))
+        assertEquals("S".repeat(127), ledger.events()[2].aircraftSerial)
+    }
+
+    @Test
+    fun fromJson_dropsUnreportableStoredEvents() {
+        val ledger = ledgerWith(lease("L1", 3))
+        ledger.recordReserved(t(1), "one_stop", rc, "S".repeat(10), at, e(1))
+        val state = ledger.toJson()
+        val evs = state.getJSONArray("events")
+        evs.put(JSONObject(evs.getJSONObject(0).toString()).put("client_event_id", "x"))
+        evs.put(JSONObject(evs.getJSONObject(0).toString()).put("client_event_id", e(2)).put("method", "warp"))
+        evs.put(JSONObject(evs.getJSONObject(0).toString()).put("client_event_id", e(3)).put("at", "mañana"))
+        evs.put(JSONObject(evs.getJSONObject(0).toString()).put("client_event_id", e(4)).put("aircraft_serial", "S".repeat(300)))
+        val copy = LicenseLedger.fromJson(state, project, publicKey)
+        assertEquals(listOf(e(1), e(4)), copy.events().map { it.clientEventId })
+        assertEquals("S".repeat(128), copy.events()[1].aircraftSerial)
+        assertEquals(2, copy.buildReport()!!.events.size)
+    }
+
+    @Test
+    fun adopt_rejectsReplayOfReportedLease() {
+        val l1 = lease("L1", 5)
+        val ledger = ledgerWith(l1)
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
+        val sent = ledger.buildReport()
+        assertTrue(ledger.isReported())
+        val before = ledger.toJson().toString()
+
+        assertFalse(ledger.adopt(l1, sent, install, rc))
+        assertFalse(ledger.adopt(l1, null, install, rc))
+        assertEquals(before, ledger.toJson().toString())
+        assertTrue(ledger.isReported())
+        assertEquals(denied(DenyReason.NEEDS_SYNC), ledger.canStart(t(2), "one_stop", rc))
+        assertEquals(1, ledger.events().size)
+
+        // La respuesta auténtica trae otro lote y sí se adopta
+        assertTrue(ledger.adopt(lease("L2", 5, held = mapOf(t(1) to "reserved"), issuedAt = "2026-12-12T13:00:00Z"), sent, install, rc))
+        assertEquals(StartDecision.Allowed, ledger.canStart(t(2), "one_stop", rc))
+    }
+
+    @Test
+    fun adopt_rejectsOlderLeaseOfSameRc() {
+        val ledger = ledgerWith(lease("L2", 2, issuedAt = "2026-12-12T13:00:00.000001+00:00"))
+        val before = ledger.toJson().toString()
+        assertFalse(ledger.adopt(lease("L1", 9, issuedAt = "2026-12-12T13:00:00+00:00"), null, install, rc))
+        assertFalse(ledger.adopt(lease("L1", 9, issuedAt = "2026-12-12T08:00:00-04:00"), null, install, rc))
+        assertEquals(before, ledger.toJson().toString())
+        assertEquals("L2", ledger.lease()!!.leaseId)
+
+        // El mismo lote (igual issued_at, aunque escrito en otra zona) sí: el servidor devuelve el lote abierto
+        assertTrue(ledger.adopt(lease("L2", 2, issuedAt = "2026-12-12T07:00:00.000001-06:00"), null, install, rc))
+        // Y uno más nuevo también
+        assertTrue(ledger.adopt(lease("L3", 2, issuedAt = "2026-12-12T13:00:01Z"), null, install, rc))
+        assertEquals("L3", ledger.lease()!!.leaseId)
+    }
+
+    @Test
+    fun adopt_acceptsOlderOpenLeaseOfAnotherRc() {
+        // Un lote abierto por control: al volver al RC-1, el servidor devuelve su lote abierto, más viejo que el del RC-2
+        val ledger = ledgerWith(lease("LA", 3, issuedAt = "2026-12-12T08:00:00Z"))
+        assertTrue(ledger.adopt(lease("LB", 3, rcSerial = "RC-2", issuedAt = "2026-12-12T09:00:00Z"), null, install, "RC-2"))
+        assertTrue(ledger.adopt(lease("LA", 3, issuedAt = "2026-12-12T08:00:00Z"), null, install, rc))
+        assertEquals("LA", ledger.lease()!!.leaseId)
+        assertEquals(StartDecision.Allowed, ledger.canStart(t(1), "one_stop", rc))
+    }
+
+    @Test
+    fun leaseWithUnparsableIssuedAt_isRejected() {
+        val ledger = LicenseLedger(project, publicKey)
+        assertFalse(ledger.adopt(lease("L1", 2, issuedAt = "hoy"), null, install, rc))
+        assertFalse(ledger.adopt(lease("L1", 2, issuedAt = "2026-12-12"), null, install, rc))
+        assertNull(ledger.lease())
     }
 }

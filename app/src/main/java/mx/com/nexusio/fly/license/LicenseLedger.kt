@@ -28,17 +28,45 @@ data class LedgerEvent(
         const val RESERVED = "reserved"
         const val COMPLETED = "completed"
 
+        /** Tope de `aircraft_serial` en `license_sync`. */
+        const val MAX_SERIAL_CHARS = 128
+
+        private val UUID_RE = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+        internal fun isUuid(s: String) = UUID_RE.matches(s)
+
+        /**
+         * `license_sync` rechaza el reporte ENTERO (`report_invalid`) si un solo evento trae un id que no es UUID,
+         * un método desconocido, una fecha ilegible o un serial de más de 128 caracteres; como la bitácora se
+         * reenvía hasta que el servidor la acuse, ese evento trabaría la licencia del proyecto para siempre.
+         * Por eso nada entra a la bitácora sin pasar por aquí.
+         */
+        internal fun isReportable(clientEventId: String, assetId: String, method: String, at: String): Boolean =
+            isUuid(clientEventId) && isUuid(assetId) &&
+                (method == LeasePayload.METHOD_THREE_STOP || method == LeasePayload.METHOD_ONE_STOP) &&
+                IsoTime.parseMicros(at) != null
+
+        /** Serial vacío → `null`; largo → recortado a 128 (sin partir un par sustituto). */
+        internal fun cleanSerial(serial: String?): String? {
+            if (serial.isNullOrBlank()) return null
+            if (serial.length <= MAX_SERIAL_CHARS) return serial
+            val cut = serial.take(MAX_SERIAL_CHARS)
+            return if (cut.last().isHighSurrogate()) cut.dropLast(1) else cut
+        }
+
+        /** Evento guardado; `null` si está incompleto o no se podría reportar (se descarta al cargar). */
         internal fun fromStateJson(o: JSONObject): LedgerEvent? {
             fun s(k: String) = (o.opt(k) as? String)?.takeIf { it.isNotEmpty() }
-            return LedgerEvent(
+            val e = LedgerEvent(
                 clientEventId = s("client_event_id") ?: return null,
                 leaseId = s("lease_id") ?: return null,
                 assetId = s("asset_id") ?: return null,
                 type = s("type")?.takeIf { it == RESERVED || it == COMPLETED } ?: return null,
                 method = s("method") ?: return null,
                 at = s("at") ?: return null,
-                aircraftSerial = o.opt("aircraft_serial") as? String,
+                aircraftSerial = cleanSerial(o.opt("aircraft_serial") as? String),
             )
+            return e.takeIf { isReportable(it.clientEventId, it.assetId, it.method, it.at) }
         }
     }
 }
@@ -50,7 +78,12 @@ data class Report(val leaseId: String, val events: List<LedgerEvent>) {
         .put("events", JSONArray().apply { events.forEach { put(it.toReportJson()) } })
 }
 
-enum class DenyReason { NO_LEASE, METHOD_NOT_IN_PACKAGE, RC_NOT_CONNECTED, WRONG_RC, NEEDS_SYNC, NO_PERMITS }
+enum class DenyReason {
+    NO_LEASE, METHOD_NOT_IN_PACKAGE, RC_NOT_CONNECTED, WRONG_RC, NEEDS_SYNC, NO_PERMITS,
+
+    /** Error de programación: el evento no se podría reportar (id no UUID, fecha ilegible). Ver [LedgerEvent.isReportable]. */
+    INVALID_EVENT,
+}
 
 sealed interface StartDecision {
     object Allowed : StartDecision {
@@ -112,7 +145,11 @@ class LicenseLedger(val projectId: String, private val publicKey: String) {
         return StartDecision.Denied(DenyReason.NO_PERMITS)
     }
 
-    /** Al empezar una turbina: si está permitido y es nueva, la reserva y agrega el evento `reserved`. */
+    /**
+     * Al empezar una turbina: si está permitido y es nueva, la reserva y agrega el evento `reserved`.
+     * Si el evento no se podría reportar (ids no UUID, fecha ilegible), no registra nada y da `INVALID_EVENT`;
+     * una turbina ya tomada no agrega evento, así que no se valida y sigue `Allowed`.
+     */
     fun recordReserved(
         assetId: String,
         method: String,
@@ -123,8 +160,11 @@ class LicenseLedger(val projectId: String, private val publicKey: String) {
     ): StartDecision {
         val decision = canStart(assetId, method, rcSerial)
         if (decision != StartDecision.Allowed || isHeld(assetId)) return decision
+        if (!LedgerEvent.isReportable(eventId, assetId, method, atIso)) return StartDecision.Denied(DenyReason.INVALID_EVENT)
         val leaseId = payload!!.leaseId
-        journal += LedgerEvent(eventId, leaseId, assetId, LedgerEvent.RESERVED, method, atIso, aircraftSerial)
+        journal += LedgerEvent(
+            eventId, leaseId, assetId, LedgerEvent.RESERVED, method, atIso, LedgerEvent.cleanSerial(aircraftSerial)
+        )
         reservations[assetId] = leaseId
         return decision
     }
@@ -132,14 +172,18 @@ class LicenseLedger(val projectId: String, private val publicKey: String) {
     /**
      * Al terminar una turbina: agrega `completed` una sola vez por turbina y lote, salvo que el servidor ya la
      * tenga como `completed`/`confirmed`. Sin lote no hay `lease_id` con qué reportarlo y no registra nada.
+     * Tampoco registra un evento que no se podría reportar (ids no UUID, método desconocido, fecha ilegible).
      * Devuelve `true` si agregó el evento.
      */
     fun recordCompleted(assetId: String, method: String, aircraftSerial: String?, atIso: String, eventId: String): Boolean {
         val l = payload ?: return false
+        if (!LedgerEvent.isReportable(eventId, assetId, method, atIso)) return false
         val serverState = l.held[assetId]
         if (serverState == LedgerEvent.COMPLETED || serverState == "confirmed") return false
         if (journal.any { it.type == LedgerEvent.COMPLETED && it.assetId == assetId && it.leaseId == l.leaseId }) return false
-        journal += LedgerEvent(eventId, l.leaseId, assetId, LedgerEvent.COMPLETED, method, atIso, aircraftSerial)
+        journal += LedgerEvent(
+            eventId, l.leaseId, assetId, LedgerEvent.COMPLETED, method, atIso, LedgerEvent.cleanSerial(aircraftSerial)
+        )
         return true
     }
 
@@ -167,12 +211,27 @@ class LicenseLedger(val projectId: String, private val publicKey: String) {
 
     /**
      * Adopta el lote de una respuesta 200. Si la firma no verifica, el payload no se entiende o el lote es de
-     * otra instalación, otro control u otro proyecto: `false` y no cambia nada. Si no: acusa los eventos de
-     * [sentReport], suelta las reservas que esos eventos llevaban y reemplaza el lote (sin marca de reportado).
+     * otra instalación, otro control u otro proyecto: `false` y no cambia nada. También se rechaza (repetición
+     * o error de quien llama):
+     * - el lote vigente ya reportado: el servidor siempre cierra el lote que recibe en un reporte, así que una
+     *   respuesta auténtica nunca lo trae, y adoptarlo devolvería permisos ya entregados;
+     * - un lote del mismo control emitido antes que el vigente. El servidor tiene un solo lote abierto por
+     *   control, así que no devuelve uno más viejo para el mismo control; sí puede devolver el mismo (igual
+     *   `issued_at`) o, al volver a un control anterior, el lote abierto de ese control, más viejo que el
+     *   vigente del otro: por eso el orden solo se compara dentro del mismo `rc_serial`.
+     * Si no: acusa los eventos de [sentReport], suelta las reservas que esos eventos llevaban y reemplaza el
+     * lote (sin marca de reportado).
      */
     fun adopt(lease: SignedLease, sentReport: Report?, installId: String, rcSerial: String): Boolean {
         val p = LeaseVerifier.verify(lease, publicKey) ?: return false
         if (p.installId != installId || p.rcSerial != rcSerial || p.projectId != projectId) return false
+        if (isReported() && p.leaseId == reportedLeaseId) return false
+        val cur = payload
+        if (cur != null && cur.rcSerial == p.rcSerial) {
+            val newAt = IsoTime.parseMicros(p.issuedAt) ?: return false
+            val curAt = IsoTime.parseMicros(cur.issuedAt) ?: return false
+            if (newAt < curAt) return false
+        }
         acknowledge(sentReport)
         signed = lease
         payload = p
