@@ -1,0 +1,894 @@
+[
+ {
+  "id": "b793db54-d746-5784-ba14-490e7e68b6a1",
+  "wind_farm": "Eolica del sur",
+  "manufacturer": "Vestas",
+  "wtg_model": "V90",
+  "tower_height_m": 78,
+  "rotor_diameter_m": 90,
+  "blade_length_m": 45,
+  "blade_length_ref": "hub",
+  "axis_source": "nacelle_roof",
+  "power_rating": "3 MW",
+  "missing_fields": [
+   "hubLength",
+   "nacelleThickness"
+  ],
+  "geometry": {
+   "values": {
+    "hubLength": 2.5,
+    "bladeFlangeRadius": 0.935,
+    "bladeMaxChordWidth": 3.67,
+    "hubCenterToBladeFlange": 1.88,
+    "hubCenterToMaxChordWidth": 9.45,
+    "bladeTiltAngle": 4.719573685318103,
+    "rotorAxisAngle": 9.439147370636206,
+    "towerCenterToHubCenter": 3.29,
+    "towerBottomRadius": 1.83,
+    "towerTopRadius": 1.165,
+    "nacelleThickness": 2.5
+   },
+   "source": "catalog",
+   "assumptions": [
+    "rotorAxisAngle tomado de totalTilt del catálogo.",
+    "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+    "hubLength no existe en el catálogo: valor genérico 2.5 m.",
+    "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+   ],
+   "catalog": {
+    "id": "V90",
+    "unitTypeCode": "VES-V90-Rot_90-Tow_78.0-Pow_3.00",
+    "unitTypeDescription": "V90, 3.00 MW",
+    "manufacturer": "Vestas",
+    "typeDataType": "V90",
+    "nominalPowerMw": 3,
+    "rotorDiameter": 90,
+    "nominalTowerHeight": 78,
+    "dimensions": {
+     "bladeLength": 45,
+     "bladeTilt": 4.719573685318103,
+     "flangeDiameter": 1.87,
+     "hubCenterToFlange": 1.88,
+     "hubCenterToMaxChordWidth": 9.45,
+     "hubTilt": 4.719573685318103,
+     "maxChordWidth": 3.67,
+     "totalTilt": 9.439147370636206,
+     "towerDiameterBase": 3.66,
+     "towerDiameterTop": 2.33,
+     "towerHeight": 75.88,
+     "towerToBladeCenter": 3.29,
+     "towerTopToBladeAxis": 2.12
+    },
+    "hubLength": null,
+    "towerCircles": [
+     {
+      "z": 0,
+      "radius": 1.83
+     },
+     {
+      "z": 18.97,
+      "radius": 1.775
+     },
+     {
+      "z": 37.94,
+      "radius": 1.555
+     },
+     {
+      "z": 56.91,
+      "radius": 1.335
+     },
+     {
+      "z": 75.88,
+      "radius": 1.165
+     }
+    ],
+    "bladeTwistJob": {
+     "angleRoot": 35,
+     "angleMiddle": -7.7,
+     "angleTip": -9.9,
+     "manufacturer": "Vestas"
+    },
+    "jobFormat": "nuevo",
+    "source": {
+     "job": "Eolica del sur",
+     "published": "2026-03-13",
+     "inspections": {
+      "Eolica del sur_2026-10-22.zip": 132
+     }
+    }
+   }
+  },
+  "uncertainty": {},
+  "wtgm": {
+   "format": "wtgm",
+   "formatVersion": 1,
+   "mimeType": "application/vnd.wtgsurvey.geometry+json",
+   "createdAt": "2026-10-24T21:11:32.151Z",
+   "generator": "WtgCatalog/1.0",
+   "turbine": {
+    "id": null,
+    "type": "V90",
+    "windpark": "Eolica del sur",
+    "powerRating": "3 MW",
+    "rotorDiameter": 90,
+    "towerHeight": 78,
+    "bladeLength": 45,
+    "bladeLengthRef": "hub",
+    "manufacturer": "Vestas",
+    "unitTypeCode": "VES-V90-Rot_90-Tow_78.0-Pow_3.00"
+   },
+   "geometry": {
+    "hubLength": 2.5,
+    "bladeFlangeRadius": 0.935,
+    "bladeMaxChordWidth": 3.67,
+    "hubCenterToBladeFlange": 1.88,
+    "hubCenterToMaxChordWidth": 9.45,
+    "bladeTiltAngle": 4.7196,
+    "rotorAxisAngle": 9.4391,
+    "towerCenterToHubCenter": 3.29,
+    "towerBottomRadius": 1.83,
+    "towerTopRadius": 1.165,
+    "nacelleThickness": 2.5
+   },
+   "units": {
+    "hubLength": "m",
+    "bladeFlangeRadius": "m",
+    "bladeMaxChordWidth": "m",
+    "hubCenterToBladeFlange": "m",
+    "hubCenterToMaxChordWidth": "m",
+    "bladeTiltAngle": "deg",
+    "rotorAxisAngle": "deg",
+    "towerCenterToHubCenter": "m",
+    "towerBottomRadius": "m",
+    "towerTopRadius": "m",
+    "nacelleThickness": "m"
+   },
+   "uncertainty": {
+    "hubLength": null,
+    "bladeFlangeRadius": null,
+    "bladeMaxChordWidth": null,
+    "hubCenterToBladeFlange": null,
+    "hubCenterToMaxChordWidth": null,
+    "bladeTiltAngle": null,
+    "rotorAxisAngle": null,
+    "towerCenterToHubCenter": null,
+    "towerBottomRadius": null,
+    "towerTopRadius": null,
+    "nacelleThickness": null
+   },
+   "quality": {
+    "method": "catalog",
+    "sigmaPx": null,
+    "axisSource": "nacelle_roof",
+    "scaleMetersPerPixel": null,
+    "rotorRadiusErrorPct": null,
+    "warnings": [
+     "rotorAxisAngle tomado de totalTilt del catálogo.",
+     "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+     "hubLength no existe en el catálogo: valor genérico 2.5 m.",
+     "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+    ]
+   },
+   "sources": {},
+   "checksum": {
+    "algorithm": "SHA-256",
+    "canonical": "fields-4dp-v1",
+    "value": "8f175c00de754e37e4423696bcaa41b1f757bcdcc28fc5785fdbe692a8da0b8d"
+   }
+  },
+  "method": "catalog"
+ },
+ {
+  "id": "b7559a50-049e-52e3-8a52-f284eba698bd",
+  "wind_farm": "El Cortijo",
+  "manufacturer": "Nordex Windpower",
+  "wtg_model": "AW-125/3000",
+  "tower_height_m": 120,
+  "rotor_diameter_m": 125,
+  "blade_length_m": 62.5,
+  "blade_length_ref": "hub",
+  "axis_source": "nacelle_roof",
+  "power_rating": "3 MW",
+  "missing_fields": [
+   "hubLength",
+   "nacelleThickness"
+  ],
+  "geometry": {
+   "values": {
+    "hubLength": 2.5,
+    "bladeFlangeRadius": 1.1,
+    "bladeMaxChordWidth": 3.3,
+    "hubCenterToBladeFlange": 1.85,
+    "hubCenterToMaxChordWidth": 11.46,
+    "bladeTiltAngle": 4.696342371672332,
+    "rotorAxisAngle": 9.392684743344663,
+    "towerCenterToHubCenter": 4.77,
+    "towerBottomRadius": 4.185,
+    "towerTopRadius": 1.57,
+    "nacelleThickness": 2.5
+   },
+   "source": "catalog",
+   "assumptions": [
+    "rotorAxisAngle tomado de totalTilt del catálogo.",
+    "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+    "hubLength no existe en el catálogo: valor genérico 2.5 m.",
+    "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+   ],
+   "catalog": {
+    "id": "AW-125/3000",
+    "unitTypeCode": "AW-125/3000-Rot_125-Tow_120-Pow_3.0",
+    "unitTypeDescription": "AW-125/3000",
+    "manufacturer": "Nordex Windpower",
+    "typeDataType": "AW-125/3000/Eperimental",
+    "nominalPowerMw": 3,
+    "rotorDiameter": 125,
+    "nominalTowerHeight": 120,
+    "dimensions": {
+     "bladeLength": 62.5,
+     "bladeTilt": 4.696342371672332,
+     "flangeDiameter": 2.2,
+     "hubCenterToFlange": 1.85,
+     "hubCenterToMaxChordWidth": 11.46,
+     "hubTilt": 4.696342371672332,
+     "maxChordWidth": 3.3,
+     "totalTilt": 9.392684743344663,
+     "towerDiameterBase": 8.37,
+     "towerDiameterTop": 3.14,
+     "towerHeight": 118,
+     "towerToBladeCenter": 4.77,
+     "towerTopToBladeAxis": 2
+    },
+    "hubLength": null,
+    "towerCircles": [
+     {
+      "z": 0,
+      "radius": 4.185
+     },
+     {
+      "z": 29.5,
+      "radius": 3.73
+     },
+     {
+      "z": 59,
+      "radius": 3.095
+     },
+     {
+      "z": 88.5,
+      "radius": 2.205
+     },
+     {
+      "z": 118,
+      "radius": 1.57
+     }
+    ],
+    "bladeTwistJob": {
+     "angleRoot": 35,
+     "angleMiddle": -5.9,
+     "angleTip": -7.4,
+     "manufacturer": "Acciona"
+    },
+    "jobFormat": "nuevo",
+    "source": {
+     "job": "El Cortijo",
+     "published": "2026-09-08",
+     "inspections": {
+      "El Cortijo_2026-10-22.zip": 61
+     }
+    }
+   }
+  },
+  "uncertainty": {},
+  "wtgm": {
+   "format": "wtgm",
+   "formatVersion": 1,
+   "mimeType": "application/vnd.wtgsurvey.geometry+json",
+   "createdAt": "2026-10-24T21:11:32.155Z",
+   "generator": "WtgCatalog/1.0",
+   "turbine": {
+    "id": null,
+    "type": "AW-125/3000",
+    "windpark": "El Cortijo",
+    "powerRating": "3 MW",
+    "rotorDiameter": 125,
+    "towerHeight": 120,
+    "bladeLength": 62.5,
+    "bladeLengthRef": "hub",
+    "manufacturer": "Nordex Windpower",
+    "unitTypeCode": "AW-125/3000-Rot_125-Tow_120-Pow_3.0"
+   },
+   "geometry": {
+    "hubLength": 2.5,
+    "bladeFlangeRadius": 1.1,
+    "bladeMaxChordWidth": 3.3,
+    "hubCenterToBladeFlange": 1.85,
+    "hubCenterToMaxChordWidth": 11.46,
+    "bladeTiltAngle": 4.6963,
+    "rotorAxisAngle": 9.3927,
+    "towerCenterToHubCenter": 4.77,
+    "towerBottomRadius": 4.185,
+    "towerTopRadius": 1.57,
+    "nacelleThickness": 2.5
+   },
+   "units": {
+    "hubLength": "m",
+    "bladeFlangeRadius": "m",
+    "bladeMaxChordWidth": "m",
+    "hubCenterToBladeFlange": "m",
+    "hubCenterToMaxChordWidth": "m",
+    "bladeTiltAngle": "deg",
+    "rotorAxisAngle": "deg",
+    "towerCenterToHubCenter": "m",
+    "towerBottomRadius": "m",
+    "towerTopRadius": "m",
+    "nacelleThickness": "m"
+   },
+   "uncertainty": {
+    "hubLength": null,
+    "bladeFlangeRadius": null,
+    "bladeMaxChordWidth": null,
+    "hubCenterToBladeFlange": null,
+    "hubCenterToMaxChordWidth": null,
+    "bladeTiltAngle": null,
+    "rotorAxisAngle": null,
+    "towerCenterToHubCenter": null,
+    "towerBottomRadius": null,
+    "towerTopRadius": null,
+    "nacelleThickness": null
+   },
+   "quality": {
+    "method": "catalog",
+    "sigmaPx": null,
+    "axisSource": "nacelle_roof",
+    "scaleMetersPerPixel": null,
+    "rotorRadiusErrorPct": null,
+    "warnings": [
+     "rotorAxisAngle tomado de totalTilt del catálogo.",
+     "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+     "hubLength no existe en el catálogo: valor genérico 2.5 m.",
+     "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+    ]
+   },
+   "sources": {},
+   "checksum": {
+    "algorithm": "SHA-256",
+    "canonical": "fields-4dp-v1",
+    "value": "91e1b53a99b871a329ecbd41070452d7ce7fe91d4cc116c7f0e35282b2bc7938"
+   }
+  },
+  "method": "catalog"
+ },
+ {
+  "id": "f1d3e22e-590a-5dfc-8548-0c9cf2685a90",
+  "wind_farm": "Santa Cruz",
+  "manufacturer": "Acciona",
+  "wtg_model": "AW132",
+  "tower_height_m": 120,
+  "rotor_diameter_m": 132,
+  "blade_length_m": 66,
+  "blade_length_ref": "hub",
+  "axis_source": "nacelle_roof",
+  "power_rating": "3.46 MW",
+  "missing_fields": [
+   "hubLength",
+   "nacelleThickness"
+  ],
+  "geometry": {
+   "values": {
+    "hubLength": 2.5,
+    "bladeFlangeRadius": 1.46,
+    "bladeMaxChordWidth": 3.66,
+    "hubCenterToBladeFlange": 1.46,
+    "hubCenterToMaxChordWidth": 12.6,
+    "bladeTiltAngle": 4.669419064980089,
+    "rotorAxisAngle": 9.338838129960179,
+    "towerCenterToHubCenter": 5,
+    "towerBottomRadius": 4.225,
+    "towerTopRadius": 1.71,
+    "nacelleThickness": 2.5
+   },
+   "source": "catalog",
+   "assumptions": [
+    "rotorAxisAngle tomado de totalTilt del catálogo.",
+    "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+    "hubLength no existe en el catálogo: valor genérico 2.5 m.",
+    "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+   ],
+   "catalog": {
+    "id": "AW132",
+    "unitTypeCode": "ACC-AW132-Rot_132-Tow_120.0-Pow_3.30",
+    "unitTypeDescription": "AW132, 3.30 MW",
+    "manufacturer": "Acciona",
+    "typeDataType": "AW132",
+    "nominalPowerMw": 3.46,
+    "rotorDiameter": 132,
+    "nominalTowerHeight": 120,
+    "dimensions": {
+     "bladeLength": 66,
+     "bladeTilt": 4.669419064980089,
+     "flangeDiameter": 2.92,
+     "hubCenterToFlange": 1.46,
+     "hubCenterToMaxChordWidth": 12.6,
+     "hubTilt": 4.669419064980089,
+     "maxChordWidth": 3.66,
+     "totalTilt": 9.338838129960179,
+     "towerDiameterBase": 8.45,
+     "towerDiameterTop": 3.42,
+     "towerHeight": 120,
+     "towerToBladeCenter": 5,
+     "towerTopToBladeAxis": 1.39
+    },
+    "hubLength": null,
+    "towerCircles": [
+     {
+      "z": 0,
+      "radius": 4.225
+     },
+     {
+      "z": 30,
+      "radius": 3.74
+     },
+     {
+      "z": 60,
+      "radius": 3.185
+     },
+     {
+      "z": 90,
+      "radius": 2.3
+     },
+     {
+      "z": 120,
+      "radius": 1.71
+     }
+    ],
+    "bladeTwistJob": {
+     "angleRoot": 35,
+     "angleMiddle": -6.1,
+     "angleTip": -8.2,
+     "manufacturer": "Acciona"
+    },
+    "jobFormat": "nuevo",
+    "source": {
+     "job": "Santa Cruz",
+     "published": "2026-09-08",
+     "inspections": {
+      "Santa Cruz_2026-10-22.zip": 42
+     }
+    }
+   }
+  },
+  "uncertainty": {},
+  "wtgm": {
+   "format": "wtgm",
+   "formatVersion": 1,
+   "mimeType": "application/vnd.wtgsurvey.geometry+json",
+   "createdAt": "2026-10-24T21:11:32.155Z",
+   "generator": "WtgCatalog/1.0",
+   "turbine": {
+    "id": null,
+    "type": "AW132",
+    "windpark": "Santa Cruz",
+    "powerRating": "3.46 MW",
+    "rotorDiameter": 132,
+    "towerHeight": 120,
+    "bladeLength": 66,
+    "bladeLengthRef": "hub",
+    "manufacturer": "Acciona",
+    "unitTypeCode": "ACC-AW132-Rot_132-Tow_120.0-Pow_3.30"
+   },
+   "geometry": {
+    "hubLength": 2.5,
+    "bladeFlangeRadius": 1.46,
+    "bladeMaxChordWidth": 3.66,
+    "hubCenterToBladeFlange": 1.46,
+    "hubCenterToMaxChordWidth": 12.6,
+    "bladeTiltAngle": 4.6694,
+    "rotorAxisAngle": 9.3388,
+    "towerCenterToHubCenter": 5,
+    "towerBottomRadius": 4.225,
+    "towerTopRadius": 1.71,
+    "nacelleThickness": 2.5
+   },
+   "units": {
+    "hubLength": "m",
+    "bladeFlangeRadius": "m",
+    "bladeMaxChordWidth": "m",
+    "hubCenterToBladeFlange": "m",
+    "hubCenterToMaxChordWidth": "m",
+    "bladeTiltAngle": "deg",
+    "rotorAxisAngle": "deg",
+    "towerCenterToHubCenter": "m",
+    "towerBottomRadius": "m",
+    "towerTopRadius": "m",
+    "nacelleThickness": "m"
+   },
+   "uncertainty": {
+    "hubLength": null,
+    "bladeFlangeRadius": null,
+    "bladeMaxChordWidth": null,
+    "hubCenterToBladeFlange": null,
+    "hubCenterToMaxChordWidth": null,
+    "bladeTiltAngle": null,
+    "rotorAxisAngle": null,
+    "towerCenterToHubCenter": null,
+    "towerBottomRadius": null,
+    "towerTopRadius": null,
+    "nacelleThickness": null
+   },
+   "quality": {
+    "method": "catalog",
+    "sigmaPx": null,
+    "axisSource": "nacelle_roof",
+    "scaleMetersPerPixel": null,
+    "rotorRadiusErrorPct": null,
+    "warnings": [
+     "rotorAxisAngle tomado de totalTilt del catálogo.",
+     "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+     "hubLength no existe en el catálogo: valor genérico 2.5 m.",
+     "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+    ]
+   },
+   "sources": {},
+   "checksum": {
+    "algorithm": "SHA-256",
+    "canonical": "fields-4dp-v1",
+    "value": "29518ac904c89c25b25bf769103d1724737a3780fe93f721e9b79ade8ba813ac"
+   }
+  },
+  "method": "catalog"
+ },
+ {
+  "id": "bc301d86-0370-5e13-820b-00885d9f8883",
+  "wind_farm": "Amistad III",
+  "manufacturer": "Siemens Gamesa",
+  "wtg_model": "G145",
+  "tower_height_m": 107,
+  "rotor_diameter_m": 145,
+  "blade_length_m": 72.5,
+  "blade_length_ref": "hub",
+  "axis_source": "nacelle_roof",
+  "power_rating": "4.5 MW",
+  "missing_fields": [
+   "nacelleThickness"
+  ],
+  "geometry": {
+   "values": {
+    "hubLength": 3.5,
+    "bladeFlangeRadius": 1.44,
+    "bladeMaxChordWidth": 4.4,
+    "hubCenterToBladeFlange": 2.5,
+    "hubCenterToMaxChordWidth": 15.7,
+    "bladeTiltAngle": 4.563422592690693,
+    "rotorAxisAngle": 9.126845185381386,
+    "towerCenterToHubCenter": 5.5,
+    "towerBottomRadius": 2.55,
+    "towerTopRadius": 1.715,
+    "nacelleThickness": 2.5
+   },
+   "source": "catalog",
+   "assumptions": [
+    "rotorAxisAngle tomado de totalTilt del catálogo.",
+    "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+    "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+   ],
+   "catalog": {
+    "id": "G145",
+    "unitTypeCode": "SIG-G145-Rot_145-Tow_107.0-Pow_4.50",
+    "unitTypeDescription": "G145, 4.50 MW",
+    "manufacturer": "Siemens Gamesa",
+    "typeDataType": "G145",
+    "nominalPowerMw": 4.5,
+    "rotorDiameter": 145,
+    "nominalTowerHeight": 107,
+    "dimensions": {
+     "bladeLength": 72.5,
+     "bladeTilt": 4.563422592690693,
+     "flangeDiameter": 2.88,
+     "hubCenterToFlange": 2.5,
+     "hubCenterToMaxChordWidth": 15.7,
+     "hubTilt": 4.563422592690693,
+     "maxChordWidth": 4.4,
+     "totalTilt": 9.126845185381386,
+     "towerDiameterBase": 5.1,
+     "towerDiameterTop": 3.43,
+     "towerHeight": 107.27,
+     "towerToBladeCenter": 5.5,
+     "towerTopToBladeAxis": 2.35
+    },
+    "hubLength": 3.5,
+    "towerCircles": [
+     {
+      "z": 0,
+      "radius": 2.55
+     },
+     {
+      "z": 26.8175,
+      "radius": 2.475
+     },
+     {
+      "z": 53.635,
+      "radius": 2.25
+     },
+     {
+      "z": 80.4525,
+      "radius": 2
+     },
+     {
+      "z": 107.27,
+      "radius": 1.715
+     }
+    ],
+    "bladeTwistJob": {
+     "angleRoot": 0,
+     "angleMiddle": -7.1,
+     "angleTip": -9.4,
+     "manufacturer": "Default"
+    },
+    "jobFormat": "nuevo",
+    "source": {
+     "job": "Amistad III",
+     "published": "2025-07-11",
+     "inspections": {
+      "Amistad III_2025-07-11.job3dx": 20
+     }
+    }
+   }
+  },
+  "uncertainty": {},
+  "wtgm": {
+   "format": "wtgm",
+   "formatVersion": 1,
+   "mimeType": "application/vnd.wtgsurvey.geometry+json",
+   "createdAt": "2026-10-24T21:11:32.155Z",
+   "generator": "WtgCatalog/1.0",
+   "turbine": {
+    "id": null,
+    "type": "G145",
+    "windpark": "Amistad III",
+    "powerRating": "4.5 MW",
+    "rotorDiameter": 145,
+    "towerHeight": 107,
+    "bladeLength": 72.5,
+    "bladeLengthRef": "hub",
+    "manufacturer": "Siemens Gamesa",
+    "unitTypeCode": "SIG-G145-Rot_145-Tow_107.0-Pow_4.50"
+   },
+   "geometry": {
+    "hubLength": 3.5,
+    "bladeFlangeRadius": 1.44,
+    "bladeMaxChordWidth": 4.4,
+    "hubCenterToBladeFlange": 2.5,
+    "hubCenterToMaxChordWidth": 15.7,
+    "bladeTiltAngle": 4.5634,
+    "rotorAxisAngle": 9.1268,
+    "towerCenterToHubCenter": 5.5,
+    "towerBottomRadius": 2.55,
+    "towerTopRadius": 1.715,
+    "nacelleThickness": 2.5
+   },
+   "units": {
+    "hubLength": "m",
+    "bladeFlangeRadius": "m",
+    "bladeMaxChordWidth": "m",
+    "hubCenterToBladeFlange": "m",
+    "hubCenterToMaxChordWidth": "m",
+    "bladeTiltAngle": "deg",
+    "rotorAxisAngle": "deg",
+    "towerCenterToHubCenter": "m",
+    "towerBottomRadius": "m",
+    "towerTopRadius": "m",
+    "nacelleThickness": "m"
+   },
+   "uncertainty": {
+    "hubLength": null,
+    "bladeFlangeRadius": null,
+    "bladeMaxChordWidth": null,
+    "hubCenterToBladeFlange": null,
+    "hubCenterToMaxChordWidth": null,
+    "bladeTiltAngle": null,
+    "rotorAxisAngle": null,
+    "towerCenterToHubCenter": null,
+    "towerBottomRadius": null,
+    "towerTopRadius": null,
+    "nacelleThickness": null
+   },
+   "quality": {
+    "method": "catalog",
+    "sigmaPx": null,
+    "axisSource": "nacelle_roof",
+    "scaleMetersPerPixel": null,
+    "rotorRadiusErrorPct": null,
+    "warnings": [
+     "rotorAxisAngle tomado de totalTilt del catálogo.",
+     "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+     "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+    ]
+   },
+   "sources": {},
+   "checksum": {
+    "algorithm": "SHA-256",
+    "canonical": "fields-4dp-v1",
+    "value": "cf4e50f5694ac6e2f0bab8706b430b229b18433e0b3a64fa8be87bdcd1d59366"
+   }
+  },
+  "method": "catalog"
+ },
+ {
+  "id": "27f3a3bf-20c5-576f-885e-bc0e0672fd12",
+  "wind_farm": "Santo Domingo",
+  "manufacturer": "Siemens Gamesa",
+  "wtg_model": "G80",
+  "tower_height_m": 78,
+  "rotor_diameter_m": 80,
+  "blade_length_m": 40,
+  "blade_length_ref": "hub",
+  "axis_source": "nacelle_roof",
+  "power_rating": "2 MW",
+  "missing_fields": [
+   "hubLength",
+   "nacelleThickness"
+  ],
+  "geometry": {
+   "values": {
+    "hubLength": 2.5,
+    "bladeFlangeRadius": 0.95,
+    "bladeMaxChordWidth": 3.06,
+    "hubCenterToBladeFlange": 1.95,
+    "hubCenterToMaxChordWidth": 7.92,
+    "bladeTiltAngle": 3.612034693226677,
+    "rotorAxisAngle": 7.224069386453354,
+    "towerCenterToHubCenter": 4.68,
+    "towerBottomRadius": 2.01,
+    "towerTopRadius": 1.17,
+    "nacelleThickness": 2.5
+   },
+   "source": "catalog",
+   "assumptions": [
+    "rotorAxisAngle tomado de totalTilt del catálogo.",
+    "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+    "hubLength no existe en el catálogo: valor genérico 2.5 m.",
+    "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+   ],
+   "catalog": {
+    "id": "G80",
+    "unitTypeCode": "SIG-G80-Rot_80-Tow_78.0-Pow_2.00",
+    "unitTypeDescription": "G80, 2.00 MW",
+    "manufacturer": "Siemens Gamesa",
+    "typeDataType": "G80",
+    "nominalPowerMw": 2,
+    "rotorDiameter": 80,
+    "nominalTowerHeight": 78,
+    "dimensions": {
+     "bladeLength": 40,
+     "bladeTilt": 3.612034693226677,
+     "flangeDiameter": 1.9,
+     "hubCenterToFlange": 1.95,
+     "hubCenterToMaxChordWidth": 7.92,
+     "hubTilt": 3.612034693226677,
+     "maxChordWidth": 3.06,
+     "totalTilt": 7.224069386453354,
+     "towerDiameterBase": 4.02,
+     "towerDiameterTop": 2.34,
+     "towerHeight": 76.01,
+     "towerToBladeCenter": 4.68,
+     "towerTopToBladeAxis": 1.99
+    },
+    "hubLength": null,
+    "towerCircles": [
+     {
+      "z": 0,
+      "radius": 2.01
+     },
+     {
+      "z": 19.0025,
+      "radius": 1.755
+     },
+     {
+      "z": 38.005,
+      "radius": 1.525
+     },
+     {
+      "z": 57.00750000000001,
+      "radius": 1.335
+     },
+     {
+      "z": 76.01,
+      "radius": 1.17
+     }
+    ],
+    "bladeTwistJob": {
+     "angleRoot": null,
+     "angleMiddle": -16.4,
+     "angleTip": -19.4,
+     "manufacturer": null
+    },
+    "jobFormat": "antiguo (sin BladeTwist; InspectionDefinition en camelCase)",
+    "source": {
+     "job": "Santo Domingo",
+     "published": "2025-05-05",
+     "inspections": {
+      "Santo Domingo_2025-05-05.job3dx": 80
+     }
+    }
+   }
+  },
+  "uncertainty": {},
+  "wtgm": {
+   "format": "wtgm",
+   "formatVersion": 1,
+   "mimeType": "application/vnd.wtgsurvey.geometry+json",
+   "createdAt": "2026-10-24T21:11:32.155Z",
+   "generator": "WtgCatalog/1.0",
+   "turbine": {
+    "id": null,
+    "type": "G80",
+    "windpark": "Santo Domingo",
+    "powerRating": "2 MW",
+    "rotorDiameter": 80,
+    "towerHeight": 78,
+    "bladeLength": 40,
+    "bladeLengthRef": "hub",
+    "manufacturer": "Siemens Gamesa",
+    "unitTypeCode": "SIG-G80-Rot_80-Tow_78.0-Pow_2.00"
+   },
+   "geometry": {
+    "hubLength": 2.5,
+    "bladeFlangeRadius": 0.95,
+    "bladeMaxChordWidth": 3.06,
+    "hubCenterToBladeFlange": 1.95,
+    "hubCenterToMaxChordWidth": 7.92,
+    "bladeTiltAngle": 3.612,
+    "rotorAxisAngle": 7.2241,
+    "towerCenterToHubCenter": 4.68,
+    "towerBottomRadius": 2.01,
+    "towerTopRadius": 1.17,
+    "nacelleThickness": 2.5
+   },
+   "units": {
+    "hubLength": "m",
+    "bladeFlangeRadius": "m",
+    "bladeMaxChordWidth": "m",
+    "hubCenterToBladeFlange": "m",
+    "hubCenterToMaxChordWidth": "m",
+    "bladeTiltAngle": "deg",
+    "rotorAxisAngle": "deg",
+    "towerCenterToHubCenter": "m",
+    "towerBottomRadius": "m",
+    "towerTopRadius": "m",
+    "nacelleThickness": "m"
+   },
+   "uncertainty": {
+    "hubLength": null,
+    "bladeFlangeRadius": null,
+    "bladeMaxChordWidth": null,
+    "hubCenterToBladeFlange": null,
+    "hubCenterToMaxChordWidth": null,
+    "bladeTiltAngle": null,
+    "rotorAxisAngle": null,
+    "towerCenterToHubCenter": null,
+    "towerBottomRadius": null,
+    "towerTopRadius": null,
+    "nacelleThickness": null
+   },
+   "quality": {
+    "method": "catalog",
+    "sigmaPx": null,
+    "axisSource": "nacelle_roof",
+    "scaleMetersPerPixel": null,
+    "rotorRadiusErrorPct": null,
+    "warnings": [
+     "rotorAxisAngle tomado de totalTilt del catálogo.",
+     "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+     "hubLength no existe en el catálogo: valor genérico 2.5 m.",
+     "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+    ]
+   },
+   "sources": {},
+   "checksum": {
+    "algorithm": "SHA-256",
+    "canonical": "fields-4dp-v1",
+    "value": "77a1e43d7351de94bd72a0d24ce84d394e8d34940152ecc44fbcc3cd3739b44a"
+   }
+  },
+  "method": "catalog"
+ }
+]

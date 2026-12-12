@@ -10,7 +10,7 @@ enum class MeasurementSensor { LASER, VISION }
 /**
  * Qué sensor de distancia usa cada equipo y con qué alcance (según la configuración por modelo del original).
  *
- * - Láser: drones/cámaras con telémetro (Matrice 4E/4T, M30/M30T, Zenmuse H30/H30T).
+ * - Láser: drones/cámaras con telémetro (Matrice 4E/4T, M30/M30T, Matrice 5T, Zenmuse H30/H30T).
  * - Visión: el resto (Mavic 3E/3T, Zenmuse P1), con los sensores de obstáculos frontales, de frente y a la altura del punto.
  *
  * Con los dos se mide desde [preciseMaxM] o menos (6 m; 7 m en el Matrice 400), como el original, que aplica ese
@@ -28,7 +28,7 @@ data class SensorProfile(
         /** Distancia mínima recomendada al medir (el original avisa "aléjese" por debajo; no rechaza). */
         const val MIN_RECOMMENDED_DISTANCE_M = 4.0
 
-        private val LASER_DRONES = setOf("Matrice_4E", "Matrice_4T", "Matrice_M30", "Matrice_M30T")
+        private val LASER_DRONES = setOf("Matrice_4E", "Matrice_4T", "Matrice_M30", "Matrice_M30T", "Matrice_5T")
         private val LASER_PAYLOADS = setOf("Zenmuse_H30", "Zenmuse_H30T")
 
         /** [droneKey] y [payload] son las claves del catálogo (`values.json`). */

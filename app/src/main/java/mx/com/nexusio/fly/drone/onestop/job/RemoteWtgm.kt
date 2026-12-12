@@ -2,11 +2,10 @@ package mx.com.nexusio.fly.drone.onestop.job
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import mx.com.nexusio.fly.ui.AppApi
+import mx.com.nexusio.fly.ui.AppApiException
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.Locale
 
@@ -48,13 +47,6 @@ object RemoteWtgmParser {
         }
     }
 
-    /** Saca el objeto `wtgm` de `[{"wtgm": {...}}]`, listo para `WtgmReader.parse`. */
-    fun parseWtgm(json: String): String {
-        val array = try { JSONArray(json) } catch (e: Exception) { throw RemoteWtgmException("Respuesta inválida del servidor") }
-        val wtgm = array.optJSONObject(0)?.optJSONObject("wtgm") ?: throw RemoteWtgmException("El job ya no existe en la base de datos")
-        return wtgm.toString()
-    }
-
     /** Primero los del parque del proyecto, luego el resto; dentro de cada grupo los más recientes arriba. */
     fun sorted(list: List<RemoteWtgm>, windFarm: String?): List<RemoteWtgm> {
         val wanted = windFarm?.let(::normalize).orEmpty()
@@ -76,43 +68,38 @@ object RemoteWtgmParser {
     private fun JSONObject.number(key: String): Double? = if (isNull(key) || !has(key)) null else optDouble(key).takeUnless { it.isNaN() }
 }
 
-/** Lee los jobs de Supabase con la sesión del piloto (la misma que usa el resto de la app). */
+/** Lee los jobs de los aerogeneradores del proyecto con la sesión del piloto (RPCs `app_project_wtgm` y `app_turbine_wtgm`). */
 class WtgmRemoteSource(
     private val supabaseUrl: String,
     private val anonKey: String,
+    private val projectId: () -> String?,
     private val token: () -> String,
 ) {
+    /** Sin proyecto seleccionado no hay nada que listar. */
     suspend fun list(): List<RemoteWtgm> = withContext(Dispatchers.IO) {
-        RemoteWtgmParser.parseList(get("wtgmFile?select=id,wind_farm,manufacturer,wtg_model,tower_height_m,rotor_diameter_m,blade_length_m,created_at&order=created_at.desc"))
+        val project = projectId()?.takeIf { it.isNotEmpty() } ?: return@withContext emptyList()
+        call { RemoteWtgmParser.parseList(AppApi.projectWtgm(supabaseUrl, anonKey, authToken(), project).toString()) }
     }
 
-    /** El `.wtgm` completo de un job, como texto JSON. */
+    /** El `.wtgm` completo de una turbina (`id` es el de la fila de la lista), como texto JSON. */
     suspend fun download(id: String): String = withContext(Dispatchers.IO) {
-        RemoteWtgmParser.parseWtgm(get("wtgmFile?select=wtgm&id=eq.${URLEncoder.encode(id, "UTF-8")}"))
+        call { AppApi.turbineWtgm(supabaseUrl, anonKey, authToken(), id) }
     }
 
-    private fun get(path: String): String {
-        val connection = URL("$supabaseUrl/rest/v1/$path").openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
-            connection.setRequestProperty("apikey", anonKey)
-            connection.setRequestProperty("Authorization", "Bearer ${token().ifEmpty { anonKey }}")
-            val code = connection.responseCode
-            if (code == HttpURLConnection.HTTP_OK) return connection.inputStream.bufferedReader().use { it.readText() }
-            throw RemoteWtgmException(
-                when (code) {
-                    401, 403 -> "Sesión vencida o sin permiso. Vuelve a iniciar sesión"
-                    else -> "Error del servidor ($code)"
-                }
-            )
-        } catch (e: RemoteWtgmException) {
-            throw e
-        } catch (e: java.io.IOException) {
-            throw RemoteWtgmException("Sin conexión con el servidor")
-        } finally {
-            connection.disconnect()
-        }
+    private fun authToken() = token().ifEmpty { anonKey }
+
+    private fun <T> call(block: () -> T): T = try {
+        block()
+    } catch (e: AppApiException) {
+        throw RemoteWtgmException(
+            when (e.status) {
+                401, 403 -> "Sesión vencida o sin permiso. Vuelve a iniciar sesión"
+                else -> "Error del servidor (${e.status})"
+            }
+        )
+    } catch (e: java.io.IOException) {
+        throw RemoteWtgmException("Sin conexión con el servidor")
+    } catch (e: org.json.JSONException) {
+        throw RemoteWtgmException("Respuesta inválida del servidor")
     }
 }

@@ -139,6 +139,7 @@ class DistanceSensingTest {
         assertEquals(MeasurementSensor.VISION, profile("Mavic_3E", null).sensor)
         assertEquals(MeasurementSensor.VISION, profile("Mavic_3T", null).sensor)
         assertEquals(MeasurementSensor.LASER, profile("Matrice_4T", null).sensor)
+        assertEquals(MeasurementSensor.LASER, profile("Matrice_5T", null).sensor)
         assertEquals(MeasurementSensor.LASER, profile("Matrice_4E", null).sensor)
         profile("Matrice_400", "Zenmuse_P1").let { assertEquals(MeasurementSensor.VISION, it.sensor); assertEquals(7.2, it.maxMeasurementDistanceM, 1e-9) }
         profile("Matrice_400", "Zenmuse_H30T").let { assertEquals(MeasurementSensor.LASER, it.sensor); assertEquals(7.2, it.maxMeasurementDistanceM, 1e-9) }

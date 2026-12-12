@@ -1,0 +1,76 @@
+{
+  "format": "wtgm",
+  "formatVersion": 1,
+  "mimeType": "application/vnd.wtgsurvey.geometry+json",
+  "createdAt": "2026-10-24T21:11:32.155Z",
+  "generator": "WtgCatalog/1.0",
+  "turbine": {
+    "id": null,
+    "type": "G145",
+    "windpark": "Amistad III",
+    "powerRating": "4.5 MW",
+    "rotorDiameter": 145,
+    "towerHeight": 107,
+    "bladeLength": 72.5,
+    "bladeLengthRef": "hub",
+    "manufacturer": "Siemens Gamesa",
+    "unitTypeCode": "SIG-G145-Rot_145-Tow_107.0-Pow_4.50"
+  },
+  "geometry": {
+    "hubLength": 3.5,
+    "bladeFlangeRadius": 1.44,
+    "bladeMaxChordWidth": 4.4,
+    "hubCenterToBladeFlange": 2.5,
+    "hubCenterToMaxChordWidth": 15.7,
+    "bladeTiltAngle": 4.5634,
+    "rotorAxisAngle": 9.1268,
+    "towerCenterToHubCenter": 5.5,
+    "towerBottomRadius": 2.55,
+    "towerTopRadius": 1.715,
+    "nacelleThickness": 2.5
+  },
+  "units": {
+    "hubLength": "m",
+    "bladeFlangeRadius": "m",
+    "bladeMaxChordWidth": "m",
+    "hubCenterToBladeFlange": "m",
+    "hubCenterToMaxChordWidth": "m",
+    "bladeTiltAngle": "deg",
+    "rotorAxisAngle": "deg",
+    "towerCenterToHubCenter": "m",
+    "towerBottomRadius": "m",
+    "towerTopRadius": "m",
+    "nacelleThickness": "m"
+  },
+  "uncertainty": {
+    "hubLength": null,
+    "bladeFlangeRadius": null,
+    "bladeMaxChordWidth": null,
+    "hubCenterToBladeFlange": null,
+    "hubCenterToMaxChordWidth": null,
+    "bladeTiltAngle": null,
+    "rotorAxisAngle": null,
+    "towerCenterToHubCenter": null,
+    "towerBottomRadius": null,
+    "towerTopRadius": null,
+    "nacelleThickness": null
+  },
+  "quality": {
+    "method": "catalog",
+    "sigmaPx": null,
+    "axisSource": "nacelle_roof",
+    "scaleMetersPerPixel": null,
+    "rotorRadiusErrorPct": null,
+    "warnings": [
+      "rotorAxisAngle tomado de totalTilt del catálogo.",
+      "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+      "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+    ]
+  },
+  "sources": {},
+  "checksum": {
+    "algorithm": "SHA-256",
+    "canonical": "fields-4dp-v1",
+    "value": "cf4e50f5694ac6e2f0bab8706b430b229b18433e0b3a64fa8be87bdcd1d59366"
+  }
+}

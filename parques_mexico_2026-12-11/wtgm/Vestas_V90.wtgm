@@ -1,0 +1,77 @@
+{
+  "format": "wtgm",
+  "formatVersion": 1,
+  "mimeType": "application/vnd.wtgsurvey.geometry+json",
+  "createdAt": "2026-10-24T21:11:32.151Z",
+  "generator": "WtgCatalog/1.0",
+  "turbine": {
+    "id": null,
+    "type": "V90",
+    "windpark": "Eolica del sur",
+    "powerRating": "3 MW",
+    "rotorDiameter": 90,
+    "towerHeight": 78,
+    "bladeLength": 45,
+    "bladeLengthRef": "hub",
+    "manufacturer": "Vestas",
+    "unitTypeCode": "VES-V90-Rot_90-Tow_78.0-Pow_3.00"
+  },
+  "geometry": {
+    "hubLength": 2.5,
+    "bladeFlangeRadius": 0.935,
+    "bladeMaxChordWidth": 3.67,
+    "hubCenterToBladeFlange": 1.88,
+    "hubCenterToMaxChordWidth": 9.45,
+    "bladeTiltAngle": 4.7196,
+    "rotorAxisAngle": 9.4391,
+    "towerCenterToHubCenter": 3.29,
+    "towerBottomRadius": 1.83,
+    "towerTopRadius": 1.165,
+    "nacelleThickness": 2.5
+  },
+  "units": {
+    "hubLength": "m",
+    "bladeFlangeRadius": "m",
+    "bladeMaxChordWidth": "m",
+    "hubCenterToBladeFlange": "m",
+    "hubCenterToMaxChordWidth": "m",
+    "bladeTiltAngle": "deg",
+    "rotorAxisAngle": "deg",
+    "towerCenterToHubCenter": "m",
+    "towerBottomRadius": "m",
+    "towerTopRadius": "m",
+    "nacelleThickness": "m"
+  },
+  "uncertainty": {
+    "hubLength": null,
+    "bladeFlangeRadius": null,
+    "bladeMaxChordWidth": null,
+    "hubCenterToBladeFlange": null,
+    "hubCenterToMaxChordWidth": null,
+    "bladeTiltAngle": null,
+    "rotorAxisAngle": null,
+    "towerCenterToHubCenter": null,
+    "towerBottomRadius": null,
+    "towerTopRadius": null,
+    "nacelleThickness": null
+  },
+  "quality": {
+    "method": "catalog",
+    "sigmaPx": null,
+    "axisSource": "nacelle_roof",
+    "scaleMetersPerPixel": null,
+    "rotorRadiusErrorPct": null,
+    "warnings": [
+      "rotorAxisAngle tomado de totalTilt del catálogo.",
+      "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+      "hubLength no existe en el catálogo: valor genérico 2.5 m.",
+      "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+    ]
+  },
+  "sources": {},
+  "checksum": {
+    "algorithm": "SHA-256",
+    "canonical": "fields-4dp-v1",
+    "value": "8f175c00de754e37e4423696bcaa41b1f757bcdcc28fc5785fdbe692a8da0b8d"
+  }
+}

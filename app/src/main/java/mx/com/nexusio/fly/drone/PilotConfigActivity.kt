@@ -7,9 +7,7 @@ import mx.com.nexusio.fly.ui.BackendConfig
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.net.ConnectivityManager
-import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.Bundle
 import android.view.View
 import android.widget.ArrayAdapter
@@ -21,6 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import mx.com.nexusio.fly.R
+import mx.com.nexusio.fly.ui.AppApi
 import mx.com.nexusio.fly.ui.SessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +29,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.util.Locale
 
 
@@ -65,10 +63,8 @@ class PilotConfigActivity : AppCompatActivity() {
     private lateinit var lvInspectionHistory: ListView
 
     // VARIABLES
-    private var loggedPilotEmail: String = ""
     private var loggedPilotHours: Double = 0.0
-    private var pendingFlightHours: Double = 0.0
-    private var currentAccessToken: String = ""
+    private lateinit var flightQueue: FlightLogQueue
 
     override fun onCreate(savedInstanceState: Bundle?) {
         NexusThemeMode.apply(this)
@@ -77,6 +73,9 @@ class PilotConfigActivity : AppCompatActivity() {
         supportActionBar?.hide()
 
         prefsSafety = getSharedPreferences(PREFS_SAFETY, MODE_PRIVATE)
+        flightQueue = FlightLog.queue(this)
+        // Migración única de las horas manuales viejas (pref pending_flight_hours) a la cola, antes de pintar el perfil.
+        FlightLogUploader.migrateLegacyHours(this)
 
         findViewById<Button>(R.id.btn_back_to_main).setOnClickListener { finish() }
 
@@ -100,7 +99,6 @@ class PilotConfigActivity : AppCompatActivity() {
         btnPilotLogin.setOnClickListener { realizarLoginPilotoDJI() }
 
         btnSyncHistory.setOnClickListener { descargarHistorialDeTurbinas() }
-        registrarMonitorDeRed()
 
         configurarBotonesPerfil()
         verificarSesionPilotoLocal()
@@ -110,23 +108,21 @@ class PilotConfigActivity : AppCompatActivity() {
 
     private fun verificarSesionPilotoLocal() {
         val savedEmail = prefsSafety.getString("pilot_email", "") ?: ""
-        currentAccessToken = prefsSafety.getString("access_token", "") ?: ""
 
         if (savedEmail.isNotEmpty()) {
             // SI HAY SESIÓN: Oculta el login y muestra el perfil
             layoutLoginForm.visibility = View.GONE
             layoutPilotProfile.visibility = View.VISIBLE
 
-            loggedPilotEmail = savedEmail
-
             val name = prefsSafety.getString("pilot_name", "Piloto") ?: "Piloto"
             val license = prefsSafety.getString("pilot_license", "No registrada") ?: "No registrada"
             loggedPilotHours = prefsSafety.getFloat("pilot_hours", 0f).toDouble()
-            pendingFlightHours = prefsSafety.getFloat("pending_flight_hours", 0f).toDouble()
 
             uiMostrarPerfilPiloto(name, license)
 
-            if (currentAccessToken.isNotEmpty() && isNetworkAvailable()) {
+            if (SessionManager.hasSession(this) && isNetworkAvailable()) {
+                // Primero se sube la cola (horas propias pendientes) y luego se baja el perfil con el total del servidor.
+                FlightLogUploader.upload(this) { runOnUiThread { descargarPerfilPiloto() } }
                 descargarPerfilPiloto()
             }
         } else {
@@ -200,38 +196,29 @@ class PilotConfigActivity : AppCompatActivity() {
 
 
 
+    /** Nombre, licencia (solo lectura: se captura en el portal) y horas salen de app_my_pilot_profile. */
     private fun descargarPerfilPiloto() {
         if (!isNetworkAvailable()) return
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val pilotEndpoint = "$supabaseUrl/rest/v1/pilots?email=eq.$loggedPilotEmail&select=*"
-                val pilotConn = URL(pilotEndpoint).openConnection() as HttpURLConnection
-                pilotConn.requestMethod = "GET"
-                pilotConn.setRequestProperty("apikey", anonKey)
-                pilotConn.setRequestProperty("Authorization", "Bearer $currentAccessToken")
+                val token = (SessionManager.freshToken(this@PilotConfigActivity, supabaseUrl, anonKey) as? SessionManager.Token.Valid)?.value ?: return@launch
+                val profile = AppApi.myPilotProfile(supabaseUrl, anonKey, token)
 
-                if (pilotConn.responseCode == HttpURLConnection.HTTP_OK) {
-                    val jsonArray = JSONArray(pilotConn.inputStream.bufferedReader().use { it.readText() })
-                    if (jsonArray.length() > 0) {
-                        val pilotData = jsonArray.getJSONObject(0)
+                val name = profile.optString("full_name").takeUnless { profile.isNull("full_name") || it.isEmpty() } ?: "Piloto"
+                val license = profile.optString("license_number").takeUnless { profile.isNull("license_number") || it.isEmpty() } ?: "No registrada"
+                loggedPilotHours = profile.optDouble("flight_seconds", 0.0) / 3600.0
 
-                        val name = pilotData.optString("name", "Piloto")
-                        val license = pilotData.optString("license", "No registrada")
-                        loggedPilotHours = pilotData.optDouble("flight_hours", 0.0)
+                // Actualizar la caché local
+                prefsSafety.edit().apply {
+                    putString("pilot_name", name)
+                    putString("pilot_license", license)
+                    putFloat("pilot_hours", loggedPilotHours.toFloat())
+                    apply()
+                }
 
-                        // Actualizar la caché local
-                        prefsSafety.edit().apply {
-                            putString("pilot_name", name)
-                            putString("pilot_license", license)
-                            putFloat("pilot_hours", loggedPilotHours.toFloat())
-                            apply()
-                        }
-
-                        withContext(Dispatchers.Main) {
-                            uiMostrarPerfilPiloto(name, license)
-                        }
-                    }
+                withContext(Dispatchers.Main) {
+                    uiMostrarPerfilPiloto(name, license)
                 }
             } catch (e: Exception) {
                 // Falla silenciosa, se mantienen los datos cacheados mostrados
@@ -256,13 +243,17 @@ class PilotConfigActivity : AppCompatActivity() {
             val hoursToAdd = etAddFlightHours.text.toString().toDoubleOrNull()
             if (hoursToAdd == null || hoursToAdd <= 0.0) return@setOnClickListener
 
-            loggedPilotHours += hoursToAdd
-            pendingFlightHours += hoursToAdd
-            prefsSafety.edit().putFloat("pilot_hours", loggedPilotHours.toFloat()).putFloat("pending_flight_hours", pendingFlightHours.toFloat()).apply()
+            val seconds = Math.round(hoursToAdd * 3600).toInt()
+            val id = if (seconds >= 1) flightQueue.add(FlightLog.owner(this), seconds, FlightLog.iso(System.currentTimeMillis()), "manual", null, null, null) else ""
+            if (id.isEmpty()) {
+                mostrarToast("Captura una cantidad de horas válida.")
+                return@setOnClickListener
+            }
 
             etAddFlightHours.setText("")
             actualizarUIHoras()
-            sincronizarHorasPendientes(esManual = true)
+            mostrarToast("Horas guardadas. Se enviarán al servidor cuando haya conexión.")
+            if (isNetworkAvailable()) FlightLogUploader.upload(this) { runOnUiThread { descargarPerfilPiloto() } }
         }
     }
 
@@ -274,7 +265,8 @@ class PilotConfigActivity : AppCompatActivity() {
     }
 
     private fun actualizarUIHoras() {
-        val horasFormat = "%.1f".format(Locale.US, loggedPilotHours)
+        val pendingFlightHours = flightQueue.pendingSeconds(FlightLog.owner(this)) / 3600.0
+        val horasFormat = "%.1f".format(Locale.US, loggedPilotHours + pendingFlightHours)
 
         tvCurrentFlightHours.text = horasFormat
         val tvPending = findViewById<TextView>(R.id.tv_pending_hours)
@@ -286,40 +278,6 @@ class PilotConfigActivity : AppCompatActivity() {
         } else {
             tvPending.visibility = View.GONE
             tvCurrentFlightHours.setTextColor(ContextCompat.getColor(this, R.color.nx_telemetry))
-        }
-    }
-
-    private fun sincronizarHorasPendientes(esManual: Boolean = false) {
-        if (pendingFlightHours <= 0.0 || loggedPilotEmail.isEmpty()) return
-        if (!isNetworkAvailable()) {
-            if (esManual) mostrarToast("Horas guardadas localmente. Se sincronizarán con internet.")
-            return
-        }
-
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val emailCodificado = URLEncoder.encode(loggedPilotEmail, "UTF-8")
-                val endpoint = "$supabaseUrl/rest/v1/pilots?email=eq.$emailCodificado"
-                val connection = URL(endpoint).openConnection() as HttpURLConnection
-                connection.requestMethod = "PATCH"
-                connection.setRequestProperty("apikey", anonKey)
-                connection.setRequestProperty("Authorization", "Bearer $currentAccessToken")
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.setRequestProperty("Prefer", "return=minimal")
-                connection.doOutput = true
-
-                val jsonBody = JSONObject().apply { put("flight_hours", loggedPilotHours) }
-                connection.outputStream.use { it.write(jsonBody.toString().toByteArray()) }
-
-                if (connection.responseCode in 200..204) {
-                    pendingFlightHours = 0.0
-                    prefsSafety.edit().putFloat("pending_flight_hours", 0f).apply()
-                    withContext(Dispatchers.Main) {
-                        actualizarUIHoras()
-                        if (esManual) mostrarToast("Horas sincronizadas con la nube.")
-                    }
-                }
-            } catch (e: Exception) { }
         }
     }
 
@@ -376,17 +334,6 @@ class PilotConfigActivity : AppCompatActivity() {
         val network = connectivityManager.activeNetwork ?: return false
         val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
         return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }
-
-    private fun registrarMonitorDeRed() {
-        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-        val req = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
-        cm.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                super.onAvailable(network)
-                if (pendingFlightHours > 0.0 && loggedPilotEmail.isNotEmpty()) sincronizarHorasPendientes()
-            }
-        })
     }
 
     private fun mostrarToast(m: String) { runOnUiThread { Toast.makeText(this, m, Toast.LENGTH_SHORT).show() } }

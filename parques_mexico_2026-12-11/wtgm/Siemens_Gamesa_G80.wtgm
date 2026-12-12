@@ -1,0 +1,77 @@
+{
+  "format": "wtgm",
+  "formatVersion": 1,
+  "mimeType": "application/vnd.wtgsurvey.geometry+json",
+  "createdAt": "2026-10-24T21:11:32.155Z",
+  "generator": "WtgCatalog/1.0",
+  "turbine": {
+    "id": null,
+    "type": "G80",
+    "windpark": "Santo Domingo",
+    "powerRating": "2 MW",
+    "rotorDiameter": 80,
+    "towerHeight": 78,
+    "bladeLength": 40,
+    "bladeLengthRef": "hub",
+    "manufacturer": "Siemens Gamesa",
+    "unitTypeCode": "SIG-G80-Rot_80-Tow_78.0-Pow_2.00"
+  },
+  "geometry": {
+    "hubLength": 2.5,
+    "bladeFlangeRadius": 0.95,
+    "bladeMaxChordWidth": 3.06,
+    "hubCenterToBladeFlange": 1.95,
+    "hubCenterToMaxChordWidth": 7.92,
+    "bladeTiltAngle": 3.612,
+    "rotorAxisAngle": 7.2241,
+    "towerCenterToHubCenter": 4.68,
+    "towerBottomRadius": 2.01,
+    "towerTopRadius": 1.17,
+    "nacelleThickness": 2.5
+  },
+  "units": {
+    "hubLength": "m",
+    "bladeFlangeRadius": "m",
+    "bladeMaxChordWidth": "m",
+    "hubCenterToBladeFlange": "m",
+    "hubCenterToMaxChordWidth": "m",
+    "bladeTiltAngle": "deg",
+    "rotorAxisAngle": "deg",
+    "towerCenterToHubCenter": "m",
+    "towerBottomRadius": "m",
+    "towerTopRadius": "m",
+    "nacelleThickness": "m"
+  },
+  "uncertainty": {
+    "hubLength": null,
+    "bladeFlangeRadius": null,
+    "bladeMaxChordWidth": null,
+    "hubCenterToBladeFlange": null,
+    "hubCenterToMaxChordWidth": null,
+    "bladeTiltAngle": null,
+    "rotorAxisAngle": null,
+    "towerCenterToHubCenter": null,
+    "towerBottomRadius": null,
+    "towerTopRadius": null,
+    "nacelleThickness": null
+  },
+  "quality": {
+    "method": "catalog",
+    "sigmaPx": null,
+    "axisSource": "nacelle_roof",
+    "scaleMetersPerPixel": null,
+    "rotorRadiusErrorPct": null,
+    "warnings": [
+      "rotorAxisAngle tomado de totalTilt del catálogo.",
+      "towerCenterToHubCenter tomado de towerToBladeCenter del catálogo.",
+      "hubLength no existe en el catálogo: valor genérico 2.5 m.",
+      "nacelleThickness no existe en el catálogo: valor genérico 2.5 m."
+    ]
+  },
+  "sources": {},
+  "checksum": {
+    "algorithm": "SHA-256",
+    "canonical": "fields-4dp-v1",
+    "value": "77a1e43d7351de94bd72a0d24ce84d394e8d34940152ecc44fbcc3cd3739b44a"
+  }
+}

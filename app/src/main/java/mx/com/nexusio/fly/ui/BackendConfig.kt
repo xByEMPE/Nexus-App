@@ -1,7 +1,7 @@
 package mx.com.nexusio.fly.ui
 
 /**
- * Backend de Nexus (Supabase). Único lugar donde se define: todas las pantallas leen de aquí.
+ * Backend de Nexus. Único lugar donde se define: todas las pantallas leen de aquí.
  */
 object BackendConfig {
     const val SUPABASE_URL = "https://swedqyjhepghtwrmzlth.supabase.co"

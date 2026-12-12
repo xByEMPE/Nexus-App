@@ -23,6 +23,7 @@ import kotlin.math.sin
  * Con [shearRefHeightM] la velocidad media crece con la altura como (z/ref)^[shearExponent] (perfil potencial).
  * [lateralTurbulenceRatio] < 1 hace la turbulencia anisótropa, más fuerte en la dirección del viento que de lado
  * (IEC 61400-1: lateral ≈ 0.7 de la longitudinal); 1 = isótropa (comportamiento previo).
+ * Con [maxSpeedMps] la velocidad total (media + ráfaga) nunca supera ese valor: vientos irregulares con ráfagas acotadas.
  */
 data class WindModel(
     val speedMps: Double,
@@ -33,9 +34,17 @@ data class WindModel(
     val shearExponent: Double = 0.14,
     val seed: Long = 1L,
     val lateralTurbulenceRatio: Double = 1.0,
+    val maxSpeedMps: Double? = null,
 ) {
-    /** Un paso del proceso de ráfagas (Ornstein-Uhlenbeck) a la altura [z]. */
+    /** Un paso del proceso de ráfagas (Ornstein-Uhlenbeck) a la altura [z], acotado por [maxSpeedMps] si lo hay. */
     fun stepGust(g: Vec3, dt: Double, z: Double, rng: java.util.Random): Vec3 {
+        val next = rawGust(g, dt, z, rng)
+        val cap = maxSpeedMps ?: return next
+        val total = meanAt(z) + next
+        return if (total.norm <= cap) next else total * (cap / total.norm) - meanAt(z)
+    }
+
+    private fun rawGust(g: Vec3, dt: Double, z: Double, rng: java.util.Random): Vec3 {
         val tau = gustTimeConstSec; val sigma = turbulenceIntensity * speedAt(z); val k = Math.sqrt(2 * dt / tau)
         if (lateralTurbulenceRatio == 1.0)
             return Vec3(g.x + (-g.x / tau) * dt + sigma * k * rng.nextGaussian(), g.y + (-g.y / tau) * dt + sigma * k * rng.nextGaussian(), 0.0)
@@ -79,7 +88,7 @@ data class SimConfig(
     val windResistanceMps: Double = 12.0,
 )
 
-data class SimSample(val t: Double, val pos: Vec3, val yawDeg: Double, val gimbalPitchDeg: Double, val nextWaypoint: Int, val distance: Double)
+data class SimSample(val t: Double, val pos: Vec3, val yawDeg: Double, val gimbalPitchDeg: Double, val nextWaypoint: Int, val distance: Double, val windMps: Double = 0.0)
 
 /** Punto de control sobre el eje de una pala y si alguna foto lo ve. */
 data class CoveragePoint(val blade: BladePosition, val pos: Vec3, val covered: Boolean)
@@ -101,6 +110,8 @@ data class SimReport(
     val coverage: Map<BladePosition, Double>,
     val coveragePoints: List<CoveragePoint>,
     val violations: List<String>,
+    /** Viento total (media + ráfaga) más fuerte que encontró el dron. */
+    val maxWindMps: Double = 0.0,
 ) {
     fun summary() = buildString {
         appendLine("waypoints visitados: ${samples.maxOfOrNull { it.nextWaypoint } ?: 0}, fotos: ${photos.size}")
@@ -147,9 +158,11 @@ class FlightSimulator(
         var e = Vec3.ZERO; var gust = Vec3.ZERO
         var integ = wind?.meanAt(waypoints[0].point.z) ?: Vec3.ZERO   // ya estabilizado en el viento antes de empezar
         var maxErr = 0.0; var sumSq = 0.0; var nErr = 0
+        var windNow = 0.0; var maxWind = 0.0
         fun advance(dt: Double, z: Double) {
             if (wind == null) return
             gust = wind.stepGust(gust, dt, z, rng)
+            windNow = (wind.meanAt(z) + gust).norm; maxWind = max(maxWind, windNow)
             var u = e * config.trackKp + integ                      // velocidad respecto al aire que se contrarresta
             if (u.norm > config.maxAirspeedMps) u = u * (config.maxAirspeedMps / u.norm)
             e += (wind.meanAt(z) + gust - u) * dt
@@ -166,7 +179,7 @@ class FlightSimulator(
             val p = nominal + e
             val (d, name) = turbine.distance(p)
             if (d < minD) { minD = d; minAt = p; minName = name }
-            samples += SimSample(t, p, yaw, pitch, next, d)
+            samples += SimSample(t, p, yaw, pitch, next, d, windNow)
         }
         observe(pos, 0)
 
@@ -220,7 +233,7 @@ class FlightSimulator(
 
         val points = coveragePoints(photos)
         val perBlade = points.groupBy { it.blade }.mapValues { (_, l) -> l.count { it.covered }.toDouble() / l.size }
-        return SimReport(samples, photos, minD, minAt, minName, t, length, maxErr, if (nErr > 0) Math.sqrt(sumSq / nErr) else 0.0, perBlade, points, violations)
+        return SimReport(samples, photos, minD, minAt, minName, t, length, maxErr, if (nErr > 0) Math.sqrt(sumSq / nErr) else 0.0, perBlade, points, violations, maxWind)
     }
 
     // ── cobertura ──

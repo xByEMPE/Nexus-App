@@ -20,6 +20,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import mx.com.nexusio.fly.R
+import mx.com.nexusio.fly.license.LicenseMessages
+import mx.com.nexusio.fly.license.LicensingProvider
+import mx.com.nexusio.fly.license.StartDecision
 
 // Imports FPV y Video
 import dji.v5.ux.core.widget.fpv.FPVWidget
@@ -62,6 +65,9 @@ import dji.v5.common.callback.CommonCallbacks
 import dji.v5.common.error.IDJIError
 
 class FlightActivity : AppCompatActivity() {
+
+    // Tiempo de vuelo automático (despegue->aterrizaje) a la cola que sube al servidor.
+    private val flightLog by lazy { FlightLogRecorder(this, intent.getStringExtra("PROJECT_ID"), intent.getStringExtra("ASSET_ID")) }
 
     // ==========================================
     // CONSTANTES ÓPTICAS Y VELOCIDAD REDUCIDA
@@ -166,6 +172,7 @@ class FlightActivity : AppCompatActivity() {
         bladeLetter = selectedBladeId.replace("Pala ", "").trim()
 
         inicializarComponentesUI()
+        flightLog.start()
 
         if (isThreeStop) {
             configurarBotonPrincipal()
@@ -417,6 +424,23 @@ class FlightActivity : AppCompatActivity() {
                             .setCancelable(false)
                             .show()
                         return@setOnClickListener
+                    }
+
+                    // Licencia por proyecto: solo para pilotos de cliente (el intent trae ASSET_ID). Idempotente por turbina.
+                    val licAsset = intent.getStringExtra("ASSET_ID")
+                    val licMethod = intent.getStringExtra("METHOD")
+                    val licProject = intent.getStringExtra("PROJECT_ID")
+                    if (!licAsset.isNullOrBlank() && !licMethod.isNullOrBlank() && !licProject.isNullOrBlank()) {
+                        val decision = LicensingProvider.get(this).onMissionStart(licProject, licAsset, licMethod)
+                        if (decision is StartDecision.Denied) {
+                            AlertDialog.Builder(this)
+                                .setTitle("Licencia")
+                                .setMessage(LicenseMessages.deny(decision.reason))
+                                .setPositiveButton("ENTENDIDO", null)
+                                .setCancelable(false)
+                                .show()
+                            return@setOnClickListener
+                        }
                     }
 
                     layoutBrightness.visibility = View.GONE
@@ -851,5 +875,6 @@ class FlightActivity : AppCompatActivity() {
         flightModeDialog?.dismiss()
         PerceptionManager.getInstance().removeObstacleDataListener(obstacleDataListener)
         KeyManager.getInstance().cancelListen(this)
+        flightLog.stop()
     }
 }
