@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulación del método One Stop</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #000000; --surface: #090a0c; --raised: #101114;
+    --border: #262626; --border-strong: #3b3b3b;
+    --ink: #ffffff; --ink-2: #a3a7b0; --ink-3: #6f7480;
+    --accent: #2f7bfe; --accent-deep: #001233;
+    --grid: #22252b; --axis: #474747;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef;
+    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.5; }
+  header { padding: 28px 32px 8px; max-width: 1280px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; font-weight: 650; letter-spacing: -0.01em; }
+  h2 { font-size: 18px; margin: 0 0 4px; font-weight: 620; }
+  h3 { font-size: 14px; margin: 0 0 8px; font-weight: 600; color: var(--ink); }
+  .sub { color: var(--ink-2); margin: 0; }
+  main { max-width: 1280px; margin: 0 auto; padding: 0 32px 64px; }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-top: 18px; }
+  section > .sub { margin-bottom: 14px; }
+  .controls { position: sticky; top: 0; z-index: 5; background: rgba(0,0,0,0.92); backdrop-filter: blur(6px); border-bottom: 1px solid var(--border); }
+  .controls-inner { max-width: 1280px; margin: 0 auto; padding: 10px 32px; display: flex; gap: 22px; flex-wrap: wrap; align-items: center; }
+  .ctl { display: flex; align-items: center; gap: 8px; }
+  .ctl > span { color: var(--ink-2); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+  .seg button { background: transparent; color: var(--ink-2); border: 0; padding: 6px 11px; font: inherit; font-size: 13px; cursor: pointer; border-right: 1px solid var(--border-strong); }
+  .seg button:last-child { border-right: 0; }
+  .seg button:hover { background: #15171b; color: var(--ink); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .tile { background: var(--raised); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .tile .k { color: var(--ink-2); font-size: 12px; }
+  .tile .v { font-size: 24px; font-weight: 640; margin-top: 2px; }
+  .tile .n { color: var(--ink-3); font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 960px) { .grid2 { grid-template-columns: 1fr; } }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink-2); font-weight: 500; font-size: 12px; }
+  tr.sel td { background: #0d1a33; }
+  .scroll { overflow-x: auto; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-strong); white-space: nowrap; }
+  .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .b-good { color: var(--good); } .b-warning { color: var(--warning); } .b-critical { color: var(--critical); } .b-serious { color: var(--serious); }
+  .badge span { color: var(--ink); }
+  .tile .badge { white-space: normal; line-height: 1.3; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 6px 0 10px; color: var(--ink-2); font-size: 12px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  svg text { fill: var(--ink-2); font-size: 11px; font-family: inherit; }
+  .chart { width: 100%; }
+  .tip { position: fixed; pointer-events: none; background: #16181d; border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--ink); box-shadow: 0 6px 24px rgba(0,0,0,0.5); display: none; z-index: 20; max-width: 320px; }
+  .tip b { font-weight: 600; }
+  .tip .r { display: flex; justify-content: space-between; gap: 14px; color: var(--ink-2); }
+  .tip .r span:last-child { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .events { list-style: none; margin: 0; padding: 0; }
+  .events li { display: grid; grid-template-columns: 26px 64px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+  .events .num { width: 20px; height: 20px; border-radius: 50%; background: var(--raised); border: 1px solid var(--border-strong); display: grid; place-items: center; font-size: 11px; color: var(--ink-2); }
+  .events .t { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  @media (max-width: 960px) { .flow { grid-template-columns: 1fr 1fr; } }
+  .flow div { background: var(--raised); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .flow b { display: block; margin-bottom: 4px; }
+  .flow p { margin: 0; color: var(--ink-2); font-size: 13px; }
+  .note { color: var(--ink-3); font-size: 12px; margin-top: 8px; }
+  ul.findings { margin: 0; padding-left: 18px; } ul.findings li { margin: 6px 0; color: var(--ink-2); } ul.findings li b { color: var(--ink); }
+  canvas { width: 100%; background: var(--raised); border: 1px solid var(--border); border-radius: 10px; display: block; }
+  .scrub { display: flex; gap: 12px; align-items: center; margin-top: 10px; }
+  .scrub input { flex: 1; accent-color: var(--accent); }
+  .scrub button { background: var(--raised); color: var(--ink); border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  .scrub .t { color: var(--ink-2); font-variant-numeric: tabular-nums; min-width: 260px; }
+  .speed { display: flex; gap: 10px; align-items: center; margin-top: 8px; color: var(--ink-2); font-size: 13px; }
+  .speed input { width: 260px; accent-color: var(--accent); }
+  .speed b { color: var(--ink); font-variant-numeric: tabular-nums; min-width: 48px; display: inline-block; }
+  details summary { cursor: pointer; color: var(--ink-2); margin-top: 10px; }
+  a { color: #70a5ff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulación del método One Stop</h1>
+  <p class="sub" id="gen"></p>
+</header>
+<div class="controls"><div class="controls-inner">
+  <div class="ctl"><span>Equipo</span><div class="seg" id="c-drone"></div></div>
+  <div class="ctl"><span>Pala</span><div class="seg" id="c-turbine"></div></div>
+  <div class="ctl"><span>Viento</span><div class="seg" id="c-wind"></div></div>
+</div></div>
+<main>
+  <section>
+    <h2 id="sum-title"></h2>
+    <p class="sub" id="sum-sub"></p>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section>
+    <h2>Tiempo en sitio por largo de pala</h2>
+    <p class="sub" id="time-sub"></p>
+    <div class="legend" id="time-legend"></div>
+    <div id="time-chart"></div>
+    <details><summary>Ver como tabla</summary><div class="scroll" id="time-table"></div></details>
+  </section>
+
+  <section>
+    <h2>Desglose por pala</h2>
+    <p class="sub" id="bd-sub"></p>
+    <div class="scroll" id="bd-table"></div>
+    <p class="note">Cada cara se recorre de la raíz a la punta o de la punta a la raíz. "Traslado entre caras" es rodear la pala para pasar de una cara a la siguiente. Incluye las pausas del gimbal y las paradas en los waypoints.</p>
+  </section>
+
+  <section>
+    <h2>Distancia del dron a la pala</h2>
+    <p class="sub">Distancia de cada foto a la superficie más cercana de la turbina, por tramo de la pala (de la raíz a la punta).</p>
+    <div class="grid2">
+      <div><h3>Por tramo (día ideal)</h3><div class="scroll" id="dist-table"></div>
+        <p class="note">Sin RTK, la app suma margen a la distancia de observación: 10 + 3 = 13 m en la raíz y 5.5 + 5.5 = 11 m en la punta, y nunca menos de 10.5 m de holgura de trayectoria. Con RTK las distancias bajan a 10 m y 5.5 m.</p></div>
+      <div><h3>Distancia durante el vuelo (escenario elegido, peor semilla)</h3><div class="legend" id="dist-legend"></div><div id="dist-chart"></div></div>
+    </div>
+    <h3 style="margin-top:16px">Distancia mínima en cada semilla de viento</h3>
+    <div class="legend" id="seed-legend"></div>
+    <div id="seed-chart"></div>
+    <p class="note">Cada punto es un vuelo completo con otra turbulencia. Por debajo de 4 m la vigilancia de proximidad de la app pausa la misión (si un sensor ve la pala). Por debajo de 3 m frena la evasión de obstáculos del dron. El simulador no aplica esas pausas: muestra cuánto se desvía el dron y cuántas veces actuarían.</p>
+  </section>
+
+  <section>
+    <h2>Trayectoria</h2>
+    <p class="sub">Misión y regreso a casa del escenario elegido (peor semilla). Vista frontal (desde donde despega el dron) y lateral. El color indica el tramo.</p>
+    <div class="legend" id="traj-legend"></div>
+    <div class="grid2"><canvas id="cv-front" height="520"></canvas><canvas id="cv-side" height="520"></canvas></div>
+    <div class="scrub"><button id="play">▶ Reproducir</button><input type="range" id="scrub" min="0" max="1000" step="any" value="0" aria-label="Momento del vuelo"><span class="t" id="scrub-t"></span></div>
+    <div class="speed"><span>Velocidad de reproducción</span><span>más lento</span><input type="range" id="speed" min="0" max="8" step="1" value="2" aria-label="Velocidad de reproducción"><span>más rápido</span><b id="speed-v"></b><span id="speed-n"></span></div>
+  </section>
+
+  <section>
+    <h2>Viento y batería</h2>
+    <p class="sub">Viento que encontró el dron (media + ráfagas, con tope de 12 m/s) y batería restante, durante la misión y el regreso.</p>
+    <div class="grid2"><div><h3>Viento (m/s)</h3><div id="wind-chart"></div></div><div><h3>Batería (%)</h3><div id="bat-chart"></div></div></div>
+  </section>
+
+  <section>
+    <h2>Pérdida de señal y reconexión</h2>
+    <p class="sub">Qué hace el dron cuando se pierde el enlace con el mando, según la configuración que deja la app (KMZ <code>goBack</code> y altura de RTH por tramo). Viento irregular fuerte (9 m/s).</p>
+    <div class="flow">
+      <div><b>Hasta 3 s sin enlace</b><p>El dron sigue la misión. El piloto pierde el vídeo y la app no puede pausar por proximidad; el freno del dron sigue activo.</p></div>
+      <div><b>Más de 3 s</b><p>El dron sale de la misión y vuelve a casa con la altura de RTH que la app dejó para ese tramo: a su altura si la recta a casa está libre, o por encima del rotor si no.</p></div>
+      <div><b>Se recupera el enlace</b><p>El dron sigue volviendo a casa. El piloto puede detenerlo con el paro de emergencia y volar a mano. La misión no se puede reanudar: la app empieza de nuevo desde la foto ID.</p></div>
+      <div><b>No se recupera</b><p>Aterriza en el punto de despegue. Si la batería llega al 10 % antes, aterriza donde esté. Al volver, la inspección se repite completa.</p></div>
+    </div>
+    <div class="ctl" style="margin-top:16px"><span>Escenario</span><div class="seg" id="c-loss"></div></div>
+    <p class="sub" id="loss-desc" style="margin-top:10px"></p>
+    <div class="tiles" id="loss-tiles" style="margin-top:10px"></div>
+    <div class="grid2" style="margin-top:14px">
+      <div><h3>Altura (m) y eventos</h3><div id="loss-alt"></div><h3 style="margin-top:12px">Distancia a la turbina (m)</h3><div id="loss-dist"></div></div>
+      <div><h3>Cronología</h3><ul class="events" id="loss-events"></ul></div>
+    </div>
+    <h3 style="margin-top:18px">Costo de cada escenario en tiempo (equipo y pala elegidos)</h3>
+    <div class="scroll" id="loss-table"></div>
+  </section>
+
+  <section>
+    <h2>Todos los casos</h2>
+    <p class="sub">Peor semilla de cada viento. Pulse una fila para verla arriba.</p>
+    <div class="scroll" id="all-table"></div>
+  </section>
+
+  <section>
+    <h2>Hallazgos</h2>
+    <ul class="findings" id="findings"></ul>
+  </section>
+
+  <section>
+    <h2>Método y supuestos</h2>
+    <ul class="findings" id="assumptions"></ul>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const D = /*DATA*/null/*END*/;
+const SEG_HEX = ['#6f7480', '#00a888', '#338ced', '#e24d8b', '#e76624', '#0aac23'];
+const PHASES = [
+  { k: 'prep', name: 'Preparación (despegue, foto ID, plan y subida)', c: 'var(--s7)' },
+  { k: 'meas', name: 'Medición de 5 puntos', c: 'var(--s4)' },
+  { k: 'B', name: 'Pala B (4 h)', c: 'var(--s1)' },
+  { k: 'A', name: 'Pala A (12 h)', c: 'var(--s3)' },
+  { k: 'C', name: 'Pala C (8 h)', c: 'var(--s5)' },
+  { k: 'tr', name: 'Cambios de pala y entrada/salida', c: 'var(--s2)' },
+  { k: 'ret', name: 'Regreso y aterrizaje', c: 'var(--s6)' },
+];
+const st = { drone: D.drones[0].id, turbine: D.turbines[0].id, wind: 'ideal', loss: 'reconnect' };
+const $ = id => document.getElementById(id);
+const fmtMin = s => (s / 60).toFixed(1) + ' min';
+const fmtMS = s => { s = Math.round(s); const m = Math.floor(s / 60); return m + ':' + String(s % 60).padStart(2, '0'); };
+const f1 = v => v == null || isNaN(v) ? '—' : v.toFixed(1);
+const f2 = v => v == null || isNaN(v) ? '—' : v.toFixed(2);
+const caseOf = (t, d) => D.cases.find(c => c.turbine === t && c.drone === d);
+const windOf = (c, w) => c.winds.find(x => x.id === w);
+const droneOf = id => D.drones.find(d => d.id === id);
+const turbOf = id => D.turbines.find(t => t.id === id);
+const windDef = id => D.winds.find(w => w.id === id);
+
+function phases(c, w) {
+  const pre = Object.fromEntries(c.pre);
+  const seg = n => (w.breakdown.find(b => b.seg === n)?.parts || []).reduce((a, p) => a + p[1], 0);
+  return { prep: pre['Despegue y ascenso'] + pre['Foto ID'] + pre['Plan, revisión, brillo y subida'], meas: pre['Medición de 5 puntos'],
+    B: seg('Pala B (4 h)'), A: seg('Pala A (12 h)'), C: seg('Pala C (8 h)'), tr: seg('Cambio de pala') + seg('Entrada / salida'), ret: w.ret };
+}
+function status(w) {
+  if (w.lowAt != null) return ['critical', 'No cabe en una batería'];
+  if (w.violations.length) return ['warning', 'Holgura < 4.5 m en algún vuelo'];
+  return ['good', 'Completa y segura'];
+}
+const badge = (cls, text) => `<span class="badge b-${cls}"><span>${text}</span></span>`;
+
+// ───── tooltip ─────
+const tip = $('tip');
+function showTip(e, html) { tip.innerHTML = html; tip.style.display = 'block'; const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8); const y = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8); tip.style.left = x + 'px'; tip.style.top = y + 'px'; }
+function hideTip() { tip.style.display = 'none'; }
+const row = (k, v) => `<div class="r"><span>${k}</span><span>${v}</span></div>`;
+
+// ───── controles ─────
+function segCtl(el, items, key, render) {
+  el.innerHTML = items.map(i => `<button data-v="${i.id}" aria-pressed="${st[key] === i.id}">${i.label}</button>`).join('');
+  el.querySelectorAll('button').forEach(b => b.onclick = () => { st[key] = b.dataset.v; el.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(); });
+}
+
+// ───── gráficas SVG ─────
+const NS = 'http://www.w3.org/2000/svg';
+function svg(w, h) { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', `0 0 ${w} ${h}`); s.setAttribute('class', 'chart'); return s; }
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function niceTicks(lo, hi, n = 5) { const span = hi - lo || 1; const step0 = span / n; const mag = Math.pow(10, Math.floor(Math.log10(step0))); const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n) || 10 * mag; const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6)); return out; }
+
+/** Barras horizontales apiladas. rows: [{label, sel, parts:{k:v}}] */
+function stackedBars(host, rows, keys, opts) {
+  const W = 1000, lh = 30, top = 8, left = 210, right = 70, bottom = 28, H = top + rows.length * lh + bottom;
+  const s = svg(W, H); const max = Math.max(...rows.map(r => keys.reduce((a, k) => a + (r.parts[k.k] || 0), 0)));
+  const ticks = niceTicks(0, max / 60, 6); { const st = ticks[1] - ticks[0]; while (ticks[ticks.length - 1] * 60 < max) ticks.push(+(ticks[ticks.length - 1] + st).toFixed(6)); } const xmax = ticks[ticks.length - 1] * 60; const x = v => left + (W - left - right) * v / xmax;
+  ticks.forEach(t => { el('line', { x1: x(t * 60), x2: x(t * 60), y1: top, y2: H - bottom, stroke: '#22252b' }, s); const tx = el('text', { x: x(t * 60), y: H - 10, 'text-anchor': 'middle' }, s); tx.textContent = t + ' min'; });
+  rows.forEach((r, i) => {
+    const y = top + i * lh + 6, h = lh - 12; let acc = 0;
+    const lab = el('text', { x: left - 10, y: y + h / 2 + 4, 'text-anchor': 'end', style: r.sel ? 'fill:#fff;font-weight:600' : '' }, s); lab.textContent = r.label;
+    const total = keys.reduce((a, k) => a + (r.parts[k.k] || 0), 0);
+    keys.forEach((k, j) => {
+      const v = r.parts[k.k] || 0; if (v <= 0) return;
+      const x0 = x(acc), x1 = x(acc + v); acc += v;
+      const g = el('rect', { x: x0 + (j ? 1 : 0), y, width: Math.max(0.5, x1 - x0 - (j ? 2 : 1)), height: h, rx: 3, fill: k.c }, s);
+      const hit = el('rect', { x: x0, y: y - 4, width: Math.max(2, x1 - x0), height: h + 8, fill: 'transparent' }, s);
+      hit.onmousemove = e => showTip(e, `<b>${r.label}</b>${row(k.name, fmtMS(v))}${row('Total', fmtMin(total))}`); hit.onmouseleave = hideTip;
+    });
+    const tl = el('text', { x: x(total) + 6, y: y + h / 2 + 4, style: 'fill:#fff' }, s); tl.textContent = fmtMin(total);
+  });
+  host.innerHTML = ''; host.appendChild(s);
+}
+
+/** Línea con eje temporal, crosshair y tooltip. series: [{t[], v[], color, name}] refs: [{v, label, color}] marks: [{t, label}] */
+function lineChart(host, series, opts = {}) {
+  const W = 620, H = opts.h || 230, L = 46, R = 14, T = 12, B = 28;
+  const s = svg(W, H); const all = series.flatMap(se => se.v.filter(v => v != null && isFinite(v)));
+  const tmin = Math.min(...series.map(se => se.t[0])), tmax = Math.max(...series.map(se => se.t[se.t.length - 1]));
+  let lo = opts.min ?? Math.min(0, ...all), hi = opts.max ?? Math.max(...all, ...(opts.refs || []).map(r => r.v)) * 1.08;
+  const yt = niceTicks(lo, hi, 5); hi = Math.max(hi, yt[yt.length - 1]);
+  const x = t => L + (W - L - R) * (t - tmin) / ((tmax - tmin) || 1), y = v => T + (H - T - B) * (1 - (v - lo) / ((hi - lo) || 1));
+  yt.forEach(v => { el('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#22252b' }, s); const tx = el('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }, s); tx.textContent = v; });
+  niceTicks(tmin / 60, tmax / 60, 6).forEach(m => { const tx = el('text', { x: x(m * 60), y: H - 8, 'text-anchor': 'middle' }, s); tx.textContent = m + ' min'; });
+  el('line', { x1: L, x2: W - R, y1: y(lo), y2: y(lo), stroke: '#474747' }, s);
+  (opts.bands || []).forEach(b => el('rect', { x: x(b.t0), y: T, width: Math.max(0, x(b.t1) - x(b.t0)), height: H - T - B, fill: b.color, opacity: 0.12 }, s));
+  (opts.refs || []).forEach(r => { el('line', { x1: L, x2: W - R, y1: y(r.v), y2: y(r.v), stroke: r.color, 'stroke-dasharray': '4 4', 'stroke-width': 1.5 }, s); const tx = el('text', { x: W - R - 4, y: y(r.v) - 5, 'text-anchor': 'end', style: `fill:${r.color}` }, s); tx.textContent = r.label; });
+  series.forEach(se => { let d = ''; se.t.forEach((t, i) => { const v = se.v[i]; if (v == null || !isFinite(v)) return; d += (d ? 'L' : 'M') + x(t).toFixed(1) + ',' + y(v).toFixed(1); }); el('path', { d, fill: 'none', stroke: se.color, 'stroke-width': 2, 'stroke-linejoin': 'round' }, s); });
+  (opts.marks || []).forEach((m, i) => { el('line', { x1: x(m.t), x2: x(m.t), y1: T, y2: H - B, stroke: '#6f7480', 'stroke-dasharray': '2 3' }, s); el('circle', { cx: x(m.t), cy: T + 9, r: 8, fill: '#16181d', stroke: '#6f7480' }, s); const tx = el('text', { x: x(m.t), y: T + 13, 'text-anchor': 'middle', style: 'fill:#fff;font-size:10px' }, s); tx.textContent = i + 1; });
+  const cross = el('line', { y1: T, y2: H - B, stroke: '#a3a7b0', 'stroke-width': 1, visibility: 'hidden' }, s);
+  const dots = series.map(se => el('circle', { r: 4, fill: se.color, stroke: '#101114', 'stroke-width': 2, visibility: 'hidden' }, s));
+  const hit = el('rect', { x: L, y: T, width: W - L - R, height: H - T - B, fill: 'transparent' }, s);
+  hit.onmousemove = e => {
+    const r = s.getBoundingClientRect(); const t = tmin + (tmax - tmin) * ((e.clientX - r.left) * W / r.width - L) / (W - L - R);
+    let html = `<b>${fmtMS(t)}</b>`; cross.setAttribute('x1', x(t)); cross.setAttribute('x2', x(t)); cross.setAttribute('visibility', 'visible');
+    series.forEach((se, k) => { let best = 0; se.t.forEach((tt, i) => { if (Math.abs(tt - t) < Math.abs(se.t[best] - t)) best = i; }); const v = se.v[best]; if (v == null) return; dots[k].setAttribute('cx', x(se.t[best])); dots[k].setAttribute('cy', y(v)); dots[k].setAttribute('visibility', 'visible'); html += row(se.name, (opts.fmt || f1)(v) + (opts.unit || '')); if (opts.extra) html += opts.extra(best); });
+    showTip(e, html);
+  };
+  hit.onmouseleave = () => { hideTip(); cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); };
+  host.innerHTML = ''; host.appendChild(s);
+}
+
+/** Puntos de la distancia mínima por semilla, una fila por viento y equipo. */
+function seedStrip(host, c) {
+  const W = 1000, rowsH = 34, L = 230, R = 30, T = 10, B = 30;
+  const rows = []; D.drones.forEach((d, di) => D.winds.forEach(w => rows.push({ d, di, w, data: windOf(caseOf(st.turbine, d.id), w.id) })));
+  const H = T + rows.length * rowsH + B; const s = svg(W, H);
+  const max = Math.max(12, ...rows.flatMap(r => r.data.seedMins)); const x = v => L + (W - L - R) * v / max;
+  niceTicks(0, max, 6).forEach(v => { el('line', { x1: x(v), x2: x(v), y1: T, y2: H - B, stroke: '#22252b' }, s); const tx = el('text', { x: x(v), y: H - 10, 'text-anchor': 'middle' }, s); tx.textContent = v + ' m'; });
+  [[4, '#fbb315', 'Pausa de la app (4 m)'], [3, '#dc3c3d', 'Freno del dron (3 m)']].forEach(([v, col, lab]) => { el('line', { x1: x(v), x2: x(v), y1: T, y2: H - B, stroke: col, 'stroke-dasharray': '4 4', 'stroke-width': 1.5 }, s); });
+  rows.forEach((r, i) => {
+    const y = T + i * rowsH + rowsH / 2; const sel = r.d.id === st.drone && r.w.id === st.wind;
+    const tx = el('text', { x: L - 10, y: y + 4, 'text-anchor': 'end', style: sel ? 'fill:#fff;font-weight:600' : '' }, s); tx.textContent = (r.di ? 'M400 + P1 · ' : 'M4E · ') + r.w.name;
+    r.data.seedMins.forEach((v, k) => {
+      const col = r.di ? '#e76624' : '#338ced';
+      el('circle', { cx: x(v), cy: y, r: 5, fill: col, stroke: '#090a0c', 'stroke-width': 2, opacity: 0.9 }, s);
+      const h = el('circle', { cx: x(v), cy: y, r: 10, fill: 'transparent' }, s);
+      h.onmousemove = e => showTip(e, `<b>${r.d.name} · ${r.w.name}</b>${row('Semilla', k + 1)}${row('Distancia mínima', f2(v) + ' m')}${row('Pausas de la app', r.data.pauses[k])}${row('Frenos del dron', r.data.brakes[k])}`); h.onmouseleave = hideTip;
+    });
+  });
+  host.innerHTML = ''; host.appendChild(s);
+}
+
+// ───── trayectoria (canvas) ─────
+let traj = null, playing = false, raf = 0;
+function drawView(cv, c, w, axis, tIdx, frac = 0) {
+  const dpr = devicePixelRatio || 1; const Wc = cv.clientWidth, Hc = cv.height / (cv._dpr || 1);
+  if (!cv._dpr) { cv._dpr = dpr; cv.height = Hc * dpr; } cv.width = Wc * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, Wc, Hc);
+  const P = p => [axis === 'front' ? p[0] : -p[1], p[2]];  // frontal: x-z; lateral: el frente a la izquierda
+  const tel = w.tel; const pts = [];
+  c.solids.forEach(sd => { pts.push(P(sd.a), P(sd.b)); });
+  for (let i = 0; i < tel.t.length; i++) pts.push(P([tel.x[i], tel.y[i], tel.z[i]]));
+  pts.push(P(D.home));
+  let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), z0 = Math.min(0, ...pts.map(p => p[1])), z1 = Math.max(...pts.map(p => p[1]));
+  const pad = 26, sc = Math.min((Wc - 2 * pad) / (x1 - x0 || 1), (Hc - 2 * pad - 14) / (z1 - z0 || 1));
+  const ox = pad + ((Wc - 2 * pad) - (x1 - x0) * sc) / 2, oz = Hc - pad;
+  const S = p => [ox + (p[0] - x0) * sc, oz - (p[1] - z0) * sc];
+  g.strokeStyle = '#3b3b3b'; g.beginPath(); g.moveTo(0, S([0, 0])[1]); g.lineTo(Wc, S([0, 0])[1]); g.stroke();
+  // sólidos de la turbina
+  g.fillStyle = '#2a2d33'; g.strokeStyle = '#3b3b3b';
+  c.solids.forEach(sd => {
+    const a = S(P(sd.a)), b = S(P(sd.b)); const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1; const nx = -dy / L, ny = dx / L;
+    const ra = sd.ra * sc, rb = sd.rb * sc;
+    g.beginPath(); g.moveTo(a[0] + nx * ra, a[1] + ny * ra); g.lineTo(b[0] + nx * rb, b[1] + ny * rb); g.lineTo(b[0] - nx * rb, b[1] - ny * rb); g.lineTo(a[0] - nx * ra, a[1] - ny * ra); g.closePath(); g.fill();
+    g.beginPath(); g.arc(a[0], a[1], ra, 0, 7); g.fill(); g.beginPath(); g.arc(b[0], b[1], rb, 0, 7); g.fill();
+  });
+  // waypoints
+  g.fillStyle = 'rgba(163,167,176,0.35)'; c.waypoints.forEach(wp => { const q = S(P(wp)); g.fillRect(q[0] - 1, q[1] - 1, 2, 2); });
+  // recorrido por tramo
+  g.lineWidth = 2; g.lineJoin = 'round';
+  for (let i = 1; i < tel.t.length; i++) {
+    const a = S(P([tel.x[i - 1], tel.y[i - 1], tel.z[i - 1]])), b = S(P([tel.x[i], tel.y[i], tel.z[i]]));
+    g.strokeStyle = SEG_HEX[tel.seg[i]] || '#6f7480'; g.globalAlpha = i <= tIdx ? 1 : 0.22; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+  }
+  g.globalAlpha = 1;
+  const hm = S(P(D.home)); g.fillStyle = '#0aac23'; g.beginPath(); g.moveTo(hm[0], hm[1] - 9); g.lineTo(hm[0] - 6, hm[1]); g.lineTo(hm[0] + 6, hm[1]); g.closePath(); g.fill();
+  g.fillStyle = '#a3a7b0'; g.font = '11px system-ui'; g.fillText('Casa', hm[0] + 8, hm[1] - 2);
+  const k = Math.min(tIdx, tel.t.length - 1), k2 = Math.min(k + 1, tel.t.length - 1);
+  const lerp = (a, i) => a[i] + (a[k2] - a[i]) * frac;
+  const dp = S(P([lerp(tel.x, k), lerp(tel.y, k), lerp(tel.z, k)]));
+  g.fillStyle = '#fff'; g.strokeStyle = '#2f7bfe'; g.lineWidth = 3; g.beginPath(); g.arc(dp[0], dp[1], 6, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = '#a3a7b0'; g.fillText(axis === 'front' ? 'Vista frontal (oeste ← → este)' : 'Vista lateral (frente del rotor a la izquierda)', 12, 18);
+  // escala
+  const bar = niceTicks(0, (Wc / sc) / 5, 2)[1] || 10; g.strokeStyle = '#a3a7b0'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(Wc - 20 - bar * sc, 26); g.lineTo(Wc - 20, 26); g.stroke(); g.fillText(bar + ' m', Wc - 20 - bar * sc, 20);
+}
+function renderTrajLegend() {
+  $('traj-legend').innerHTML = [[2, 'Pala B (4 h)'], [1, 'Pala A (12 h)'], [3, 'Pala C (8 h)'], [4, 'Cambio de pala'], [0, 'Entrada / salida'], [5, 'Regreso a casa']]
+    .map(([i, n]) => `<span><i style="background:${SEG_HEX[i]}"></i>${n}</span>`).join('') + '<span><i style="background:#2a2d33"></i>Turbina</span><span><i style="background:#0aac23;border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)"></i>Punto de despegue</span>';
+}
+function renderTraj() {
+  renderTrajLegend(); setTimeout(renderSpeed);
+  const c = caseOf(st.turbine, st.drone), w = windOf(c, st.wind); traj = { c, w };
+  const tt = w.tel.t; const s = $('scrub'); s.min = tt[0]; s.max = tt[tt.length - 1];
+  if (+s.value < tt[0] || +s.value > tt[tt.length - 1]) s.value = tt[0]; drawTrajAt(+s.value);
+}
+/** Dibuja el instante [simT] (s): muestra anterior y fracción hasta la siguiente para que el dron se mueva suave. */
+function drawTrajAt(simT) {
+  const { c, w } = traj; const tel = w.tel; const tt = tel.t;
+  let lo = 0, hi = tt.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (tt[mid] <= simT) lo = mid; else hi = mid - 1; }
+  const k = lo; const frac = k < tt.length - 1 ? Math.max(0, Math.min(1, (simT - tt[k]) / ((tt[k + 1] - tt[k]) || 1))) : 0;
+  drawView($('cv-front'), c, w, 'front', k, frac); drawView($('cv-side'), c, w, 'side', k, frac);
+  $('scrub-t').textContent = `${fmtMS(simT)} · ${D.segNames[tel.seg[k]]} · ${f1(tel.z[k])} m de altura · ${f1(tel.d[k])} m a la turbina · batería ${f1(tel.bat[k])} %`;
+}
+$('scrub').oninput = e => { drawTrajAt(+e.target.value); if (playing) $('play').click(); };
+// Velocidad: segundos de vuelo por segundo real (1× = tiempo real).
+const SPEEDS = [1, 2, 5, 10, 20, 30, 60, 120, 240];
+const speed = () => SPEEDS[+$('speed').value];
+function renderSpeed() {
+  $('speed-v').textContent = speed() + '×';
+  const dur = traj ? traj.w.tel.t[traj.w.tel.t.length - 1] - traj.w.tel.t[0] : 0;
+  $('speed-n').textContent = dur ? `(el vuelo completo dura ${fmtMS(dur / speed())})` : '';
+}
+$('speed').oninput = renderSpeed;
+$('play').onclick = () => {
+  playing = !playing; $('play').textContent = playing ? '❚❚ Pausa' : '▶ Reproducir';
+  if (!playing) { cancelAnimationFrame(raf); return; }
+  const s = $('scrub'); if (+s.value >= +s.max) s.value = s.min;
+  // El tiempo se lleva aquí y no en el control: el control redondea los avances pequeños de cada fotograma
+  // (a menos de 20× se perdían y el dron no avanzaba).
+  let simT = +s.value, last = performance.now();
+  const step = now => {
+    if (!playing) return;
+    const dt = Math.min(0.25, (now - last) / 1000); last = now;   // tope por si la pestaña estuvo en segundo plano
+    simT = Math.min(+s.max, simT + dt * speed()); s.value = simT; drawTrajAt(simT);
+    if (simT >= +s.max) { playing = false; $('play').textContent = '▶ Reproducir'; return; }
+    raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+};
+addEventListener('resize', () => traj && drawTrajAt(+$('scrub').value));
+
+// ───── secciones ─────
+function renderSummary() {
+  const c = caseOf(st.turbine, st.drone), w = windOf(c, st.wind), d = droneOf(st.drone), t = turbOf(st.turbine), wd = windDef(st.wind);
+  $('sum-title').textContent = `${d.name} · ${t.name} · ${wd.name}`;
+  $('sum-sub').textContent = `${d.camera} ${wd.desc}. ${wd.seeds} vuelos con distinta turbulencia; se muestra el peor (menor distancia a la turbina).`;
+  const [cls, txt] = status(w); const pz = w.pauses.reduce((a, b) => a + b, 0); const sp = w.pauses.filter(v => v > 0).length;
+  const tiles = [
+    ['Tiempo total en sitio', fmtMin(w.total), 'despegue a aterrizaje'],
+    ['Misión automática', fmtMin(w.mission), `${c.waypoints.length} waypoints · ${f1(w.path / 1000)} km`],
+    ['Fotos', w.photos, `${d.id === 'm400p1' ? 'para en cada waypoint' : 'sin parar entre waypoints'}`],
+    ['Distancia típica a la pala', f1(w.photoD.mean) + ' m', `de ${f1(w.photoD.min)} a ${f1(w.photoD.max)} m en las fotos`],
+    ['Distancia mínima', f2(w.minD) + ' m', `peor de ${wd.seeds} vuelos · ${w.minC.replace('Blade-', 'pala ').replace('TWELVE', '12 h').replace('FOUR', '4 h').replace('EIGHT', '8 h')}`],
+    ['Pausas por proximidad', pz, `en ${sp} de ${wd.seeds} vuelos`],
+    ['Batería al aterrizar', f1(w.batLand) + ' %', `autonomía ${d.endurance} min en estacionario`],
+    ['Resultado', badge(cls, txt), `ráfaga máxima ${f1(w.maxWind)} m/s`],
+  ];
+  $('tiles').innerHTML = tiles.map(([k, v, n]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`).join('');
+}
+
+function renderTime() {
+  const wd = windDef(st.wind); $('time-sub').textContent = `${wd.name}: tiempo desde el despegue hasta el aterrizaje, por fase. Pase el cursor sobre cada tramo.`;
+  $('time-legend').innerHTML = PHASES.map(p => `<span><i style="background:${p.c}"></i>${p.name}</span>`).join('');
+  const rows = []; D.turbines.forEach(t => D.drones.forEach(d => { const c = caseOf(t.id, d.id), w = windOf(c, st.wind); rows.push({ label: `Pala ${t.blade} m · ${d.id === 'm4e' ? 'M4E' : 'M400 + P1'}`, sel: t.id === st.turbine && d.id === st.drone, parts: phases(c, w) }); }));
+  stackedBars($('time-chart'), rows, PHASES);
+  $('time-table').innerHTML = `<table><tr><th>Caso</th>${PHASES.map(p => `<th>${p.name}</th>`).join('')}<th>Total</th></tr>${rows.map(r => `<tr${r.sel ? ' class="sel"' : ''}><td>${r.label}</td>${PHASES.map(p => `<td>${fmtMS(r.parts[p.k])}</td>`).join('')}<td>${fmtMin(PHASES.reduce((a, p) => a + r.parts[p.k], 0))}</td></tr>`).join('')}</table>`;
+}
+
+function renderBreakdown() {
+  const c = caseOf(st.turbine, st.drone), w = windOf(c, st.wind);
+  const faces = ['Borde de ataque', 'Intradós (presión)', 'Borde de salida', 'Extradós (succión)', 'Traslado entre caras'];
+  const order = w.breakdown.filter(b => b.seg.startsWith('Pala')).map(b => b.seg);
+  $('bd-sub').textContent = `Orden de vuelo: ${order.join(' → ')}. Tiempos en minutos:segundos.`;
+  let html = `<table><tr><th>Tramo</th>${faces.map(f => `<th>${f}</th>`).join('')}<th>Fotos</th><th>Total</th><th style="width:30%"></th></tr>`;
+  const max = Math.max(...w.breakdown.map(b => b.parts.reduce((a, p) => a + p[1], 0)));
+  const segs = [...order, 'Cambio de pala', 'Entrada / salida'];
+  segs.forEach((sname, i) => {
+    const b = w.breakdown.find(x => x.seg === sname); if (!b) return; const tot = b.parts.reduce((a, p) => a + p[1], 0); const m = Object.fromEntries(b.parts);
+    const col = SEG_HEX[D.segNames.indexOf(sname)];
+    html += `<tr><td>${sname}</td>${faces.map(f => `<td>${m[f] ? fmtMS(m[f]) : '—'}</td>`).join('')}<td>${b.photos || '—'}</td><td><b>${fmtMS(tot)}</b></td><td><div style="height:10px;border-radius:3px;background:${col};width:${(100 * tot / max).toFixed(1)}%"></div></td></tr>`;
+  });
+  html += `<tr><td><b>Misión</b></td>${faces.map(() => '<td></td>').join('')}<td><b>${w.photos}</b></td><td><b>${fmtMS(w.mission)}</b></td><td></td></tr></table>`;
+  $('bd-table').innerHTML = html;
+}
+
+function renderDistance() {
+  const c = caseOf(st.turbine, st.drone), ideal = windOf(c, 'ideal'), w = windOf(c, st.wind);
+  const bins = ['0–25 % (raíz)', '25–50 %', '50–75 %', '75–100 % (punta)'];
+  let html = `<table><tr><th>Pala</th>${bins.map(b => `<th>${b}</th>`).join('')}</tr>`;
+  Object.entries(ideal.dist).forEach(([blade, arr]) => { html += `<tr><td>${blade}</td>${arr.map(b => `<td title="mín ${f1(b[0])} · máx ${f1(b[2])} · ${b[3]} fotos">${f1(b[1])} m <span style="color:var(--ink-3)">(${f1(b[0])}–${f1(b[2])})</span></td>`).join('')}</tr>`; });
+  $('dist-table').innerHTML = html + '</table><p class="note">Media de las fotos del tramo y, entre paréntesis, mínima y máxima.</p>';
+  $('dist-legend').innerHTML = `<span><i style="background:var(--s1)"></i>Distancia a la turbina</span><span><i style="background:var(--warning)"></i>Pausa de la app (4 m)</span><span><i style="background:var(--critical)"></i>Freno del dron (3 m)</span>`;
+  const tel = w.tel; const mi = tel.st.map(s => s === 'MISION');
+  lineChart($('dist-chart'), [{ t: tel.t.filter((_, i) => mi[i]), v: tel.d.filter((_, i) => mi[i]), color: 'var(--s1)', name: 'Distancia' }],
+    { refs: [{ v: 4, label: '4 m', color: '#fbb315' }, { v: 3, label: '3 m', color: '#dc3c3d' }], unit: ' m', fmt: f2, min: 0 });
+  $('seed-legend').innerHTML = `<span><i style="background:#338ced"></i>Matrice 4E</span><span><i style="background:#e76624"></i>Matrice 400 + P1 50 mm</span><span><i style="background:var(--warning)"></i>4 m: pausa de la app</span><span><i style="background:var(--critical)"></i>3 m: freno del dron</span>`;
+  seedStrip($('seed-chart'), c);
+}
+
+function renderWind() {
+  const c = caseOf(st.turbine, st.drone), w = windOf(c, st.wind), tel = w.tel;
+  lineChart($('wind-chart'), [{ t: tel.t, v: tel.w, color: 'var(--s1)', name: 'Viento' }], { refs: [{ v: 12, label: 'Límite del dron 12 m/s', color: '#dc3c3d' }], unit: ' m/s', min: 0, max: 14 });
+  lineChart($('bat-chart'), [{ t: tel.t, v: tel.bat, color: 'var(--s6)', name: 'Batería' }], { refs: [{ v: D.params.lowBattery, label: 'Reserva 25 %', color: '#fbb315' }, { v: 10, label: 'Crítica 10 %', color: '#dc3c3d' }], unit: ' %', min: 0, max: 100 });
+}
+
+const STATE_NAMES = { MISION: 'Misión', HOVER_NO_LINK: 'Estacionario sin enlace', RTH_CLIMB: 'RTH: subida', RTH_CRUISE: 'RTH: recta a casa', RTH_DESCENT: 'RTH: descenso', BLOCKED: 'RTH frenada', FORCED_LANDING: 'Aterrizaje forzado', LANDED: 'Aterrizado', CONTACT: 'Contacto' };
+function renderLoss() {
+  const c = caseOf(st.turbine, st.drone);
+  segCtl($('c-loss'), c.losses.map(l => ({ id: l.id, label: l.name })), 'loss', renderLoss);
+  const l = c.losses.find(x => x.id === st.loss) || c.losses[0];
+  $('loss-desc').textContent = l.desc;
+  const ok = l.outcome.startsWith('Sin efecto') || l.outcome.startsWith('Vuelve');
+  const extra = l.jobTotal - c.idealTotal;
+  $('loss-tiles').innerHTML = [
+    ['Resultado', badge(ok ? 'good' : 'critical', l.outcome), ''],
+    ['Holgura mínima', f2(l.minD) + ' m', l.minC.replace('Blade-', 'pala ')],
+    ['Aterriza a los', l.id === 'micro' ? '—' : fmtMin(l.lostS), l.id === 'micro' ? 'la misión sigue' : 'desde el despegue'],
+    ['Batería al aterrizar', l.id === 'micro' ? '—' : f1(l.landBat) + ' %', ''],
+    ['Fotos que se repiten', l.photosLost, l.id === 'micro' ? 'ninguna' : 'la app no reanuda'],
+    ['Tiempo extra del trabajo', l.id === 'micro' ? '0 min' : '+' + fmtMin(extra), `total ${fmtMin(l.jobTotal)} frente a ${fmtMin(c.idealTotal)}`],
+  ].map(([k, v, n]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${n}</div></div>`).join('');
+  const tel = l.tel; const marks = l.events.map(e => ({ t: e[0] }));
+  const extraFn = i => row('Fase', STATE_NAMES[tel.st[i]] || tel.st[i]);
+  lineChart($('loss-alt'), [{ t: tel.t, v: tel.z, color: 'var(--s1)', name: 'Altura' }], { unit: ' m', min: 0, marks, extra: extraFn, h: 210 });
+  lineChart($('loss-dist'), [{ t: tel.t, v: tel.d, color: 'var(--s3)', name: 'Distancia' }], { unit: ' m', min: 0, refs: [{ v: 3, label: 'Freno 3 m', color: '#dc3c3d' }], fmt: f2, extra: extraFn, h: 170 });
+  $('loss-events').innerHTML = l.events.map((e, i) => `<li><span class="num">${i + 1}</span><span class="t">${fmtMS(e[0])}</span><span>${e[1]}</span></li>`).join('');
+  $('loss-table').innerHTML = `<table><tr><th>Escenario</th><th>Resultado</th><th>Holgura mínima</th><th>Aterriza</th><th>Batería</th><th>Trabajo completo</th><th>Extra</th></tr>${c.losses.map(x => `<tr${x.id === l.id ? ' class="sel"' : ''}><td>${x.name}</td><td>${x.outcome}</td><td>${f2(x.minD)} m</td><td>${x.id === 'micro' ? '—' : fmtMS(x.lostS)}</td><td>${x.id === 'micro' ? '—' : f1(x.landBat) + ' %'}</td><td>${fmtMin(x.jobTotal)}</td><td>${x.id === 'micro' ? '0' : '+' + fmtMin(x.jobTotal - c.idealTotal)}</td></tr>`).join('')}</table>
+    <p class="note">"Trabajo completo" suma lo volado hasta aterrizar, ${D.params.batterySwapS / 60} min de cambio de batería y la inspección completa de nuevo en día ideal (foto ID, mediciones, plan, misión y regreso).</p>`;
+}
+
+function renderAll() {
+  let html = `<table><tr><th>Pala</th><th>Equipo</th><th>Viento</th><th>Total</th><th>Misión</th><th>Fotos</th><th>Dist. media</th><th>Dist. mínima</th><th>Pausas (vuelos)</th><th>Batería al aterrizar</th><th>Resultado</th></tr>`;
+  D.turbines.forEach(t => D.drones.forEach(d => D.winds.forEach(wd => {
+    const c = caseOf(t.id, d.id), w = windOf(c, wd.id); const [cls, txt] = status(w); const sel = t.id === st.turbine && d.id === st.drone && wd.id === st.wind;
+    html += `<tr class="${sel ? 'sel' : ''}" style="cursor:pointer" data-t="${t.id}" data-d="${d.id}" data-w="${wd.id}"><td>${t.blade} m / ${t.hub} m</td><td>${d.id === 'm4e' ? 'M4E' : 'M400 + P1'}</td><td>${wd.name}</td><td>${fmtMin(w.total)}</td><td>${fmtMin(w.mission)}</td><td>${w.photos}</td><td>${f1(w.photoD.mean)} m</td><td>${f2(w.minD)} m</td><td>${w.pauses.reduce((a, b) => a + b, 0)} (${w.pauses.filter(v => v > 0).length}/${wd.seeds})</td><td>${f1(w.batLand)} %</td><td>${badge(cls, txt)}</td></tr>`;
+  })));
+  $('all-table').innerHTML = html + '</table>';
+  $('all-table').querySelectorAll('tr[data-t]').forEach(r => r.onclick = () => { st.turbine = r.dataset.t; st.drone = r.dataset.d; st.wind = r.dataset.w; initControls(); render(); scrollTo({ top: 0, behavior: 'smooth' }); });
+}
+
+function renderFindings() {
+  const tot = (t, d, w) => windOf(caseOf(t, d), w).total;
+  const lines = D.turbines.map(t => `${t.blade} m: ${fmtMin(tot(t.id, 'm4e', 'ideal'))} con el M4E y ${fmtMin(tot(t.id, 'm400p1', 'ideal'))} con el M400 + P1`).join('; ');
+  const noFit = []; D.cases.forEach(c => c.winds.forEach(w => { if (w.lowAt != null) noFit.push(`${turbOf(c.turbine).blade} m · ${c.drone === 'm4e' ? 'M4E' : 'M400 + P1'} · ${windDef(w.id).name.toLowerCase()}`); }));
+  let worst = { v: 99 }; D.cases.forEach(c => c.winds.forEach(w => { if (w.minD < worst.v) worst = { v: w.minD, c, w }; }));
+  const rth = D.turbines.map(t => `${t.blade} m: ${caseOf(t.id, 'm4e').rthClimb} m`).join(', ');
+  const ideals = D.cases.map(c => windOf(c, 'ideal'));
+  const pct = v => Math.round(v * 100) + ' %';
+  const share = ideals.map(w => w.mission / w.total);
+  const ratio = D.turbines.map(t => tot(t.id, 'm400p1', 'ideal') / tot(t.id, 'm4e', 'ideal') - 1);
+  const phr = D.turbines.map(t => 1 - windOf(caseOf(t.id, 'm400p1'), 'ideal').photos / windOf(caseOf(t.id, 'm4e'), 'ideal').photos);
+  const lossX = D.cases.flatMap(c => c.losses.filter(l => l.id !== 'micro' && l.id !== 'noRecMeasure').map(l => l.jobTotal - c.idealTotal));
+  const lossMin = Math.min(...D.cases.flatMap(c => c.losses.filter(l => l.id !== 'micro').map(l => l.minD)));
+  const pdMin = Math.min(...ideals.map(w => w.photoD.min)), pdMax = Math.max(...ideals.map(w => w.photoD.max));
+  const sum = (d, w) => D.cases.filter(c => c.drone === d).reduce((a, c) => a + windOf(c, w).pauses.reduce((x, y) => x + y, 0), 0);
+  const items = [
+    `<b>Tiempo en sitio en un día ideal</b> (despegue a aterrizaje): ${lines}. La misión automática es entre el ${pct(Math.min(...share))} y el ${pct(Math.max(...share))} del total.`,
+    `<b>El M400 + P1 tarda entre un ${pct(Math.min(...ratio))} y un ${pct(Math.max(...ratio))} más</b> que el M4E: para en cada waypoint (la app lo pide para el Matrice 400) y su foto de 50 mm cubre más que la tele del M4E, así que toma entre un ${pct(Math.min(...phr))} y un ${pct(Math.max(...phr))} menos fotos, pero con más paradas. Su batería dura más (53 frente a 42 min), así que aun tardando más aterriza con algo más de reserva.`,
+    `<b>Batería:</b> ${noFit.length ? 'no cabe en una batería con la reserva del 25 % en ' + noFit.join('; ') + '.' : 'todos los casos caben en una batería.'} Como la app no reanuda una misión interrumpida, una vuelta a casa por batería baja obliga a repetir la inspección completa. Con palas de 87 m conviene volar solo con viento moderado.`,
+    `<b>Viento irregular:</b> la velocidad del dron sobre la trayectoria no cambia, pero las ráfagas lo desvían. Lo que más acerca al dron a la pala no es el viento medio sino lo irregular que es: con 6 m/s de media y ráfagas de hasta 12 m/s hubo más vuelos a menos de 4 m que con 11 m/s, donde el tope de 12 m/s deja poco margen a las ráfagas. Peor caso: ${f2(worst.v)} m (${worst.c.drone === 'm4e' ? 'M4E' : 'M400 + P1'}, pala ${turbOf(worst.c.turbine).blade} m, ${windDef(worst.w.id).name.toLowerCase()}). La vigilancia de la app (4 m) habría pausado la misión ${sum('m4e', 'irr6') + sum('m4e', 'irr9') + sum('m4e', 'irr11')} veces con el M4E y ${sum('m400p1', 'irr6') + sum('m400p1', 'irr9') + sum('m400p1', 'irr11')} con el M400 en los 120 vuelos con viento irregular de cada equipo (30 por largo de pala). Cada pausa la reanuda el piloto.`,
+    `<b>El M400 + P1 no tiene láser:</b> la app mide y vigila la proximidad con los sensores de visión, que no siempre ven una pala delgada. Con viento irregular, su margen de seguridad depende más del freno del propio dron (3 m).`,
+    `<b>Distancia a la pala:</b> sin RTK las fotos se toman a ${f1(pdMin)}–${f1(pdMax)} m de la superficie, más lejos en la raíz y más cerca en la punta. Con RTK la app vuela 3 m más cerca en la raíz y 5.5 m en la punta, y las fotos ganan detalle.`,
+    `<b>Pérdida de señal:</b> en todos los escenarios el dron vuelve a casa sin contacto ni frenazos, también desde detrás del rotor (holgura mínima ${f2(lossMin)} m, en la medición, que ya se hace a 5 m), gracias a la altura de RTH por tramo. Un microcorte de menos de 3 s no cambia el vuelo. Si el corte dura más, la misión se pierde aunque el enlace vuelva a los segundos: el trabajo total de esa turbina sube entre ${fmtMin(Math.min(...lossX))} y ${fmtMin(Math.max(...lossX))} (vuelo hasta aterrizar, cambio de batería y repetición completa).`,
+    `<b>Altura de RTH necesaria</b> para pasar por encima del rotor: ${rth}. El límite de altura del dron debe permitirla; si no, la app no deja iniciar la misión. Superar 120 m sobre el terreno puede requerir autorización de la autoridad aeronáutica.`,
+    `<b>Mejora recomendada:</b> reanudar la misión desde el último waypoint tras una vuelta a casa (el SDK de DJI ofrece reanudación desde un punto de la ruta; hay que comprobarlo en la versión 5.20.1). Con eso, una pérdida de señal o un cambio de batería costaría solo el tramo que falta.`,
+  ];
+  $('findings').innerHTML = items.map(i => `<li>${i}</li>`).join('');
+  const p = D.params;
+  const asm = [
+    `Se usa el mismo código de planificación que la app: dimensiones genéricas de turbina con el largo de pala y la altura de buje de cada caso (buje de ${D.turbines.map(t => t.hub + ' m').join(', ')}), las 5 mediciones con el sensor de cada equipo (láser en el M4E, visión en el M400 + P1, a 5 m de cada punto), plan sin RTK y altura de RTH por tramo. Rotor mirando al norte; el dron despega 60 m delante.`,
+    `Matrice 4E: tele media de 70 mm (35° de diagonal, 4:3) como lente de inspección, pausa de 1 s tras mover el gimbal, 1 s en las paradas. Matrice 400 + P1 50 mm: 46.8° de diagonal (3:2), para en cada waypoint (2 s por parada para frenar, disparar y arrancar).`,
+    `Autonomía en estacionario sin viento: M4E 42 min, M400 53 min (dato de DJI con H30T; el P1 pesa algo menos). El viento sube el consumo de forma cuadrática hasta +50 % a 12 m/s (supuesto). Reserva del 25 %; crítica 10 %.`,
+    `Viento: media y ráfagas con un proceso de Ornstein-Uhlenbeck (turbulencia lateral al 70 % de la longitudinal), dirección aleatoria de ±25° respecto al frente del rotor y velocidad total acotada a 12 m/s (resistencia al viento de ambos drones). Día ideal: 3 vuelos; vientos irregulares: 10 vuelos cada uno. Se muestra el vuelo con menor distancia a la turbina.`,
+    `El piloto automático corrige la desviación con un control PI (Kp 0.6): es un supuesto, no una medida del dron real. El simulador vuela tramos rectos a velocidad constante y no redondea las esquinas al pasar sin parar.`,
+    `Fases manuales: ascenso a ${p.climbSpeed} m/s y traslado a ${p.transitSpeed} m/s hasta el buje; foto ID ${p.idPhotoS} s; en cada medición, traslado a ${p.manualSpeed} m/s, ${p.aimS} s para apuntar y el tiempo real del muestreo de la app (unos 7 s); plan, revisión, brillo y subida ${p.planUploadS} s. Al terminar, regreso como una RTH con la altura del último tramo.`,
+    `Pérdida de enlace: la acción por pérdida actúa a los ${p.failsafeDelayS} s (valor habitual de DJI; en algunos modelos es mayor). La RTH sube en vertical si va más bajo que su altura, va en línea recta a 10 m/s y baja a 3 m/s. Si la evasión de obstáculos frena (3 m), el dron queda parado. Reconexión a los ${p.reconnectAfterS} s: el dron sigue la RTH. Cambio de batería ${p.batterySwapS / 60} min.`,
+    `La vigilancia de proximidad de la app pausa la misión si algún sensor ve la turbina a menos de 4 m durante 0.15 s. El simulador cuenta cuántas veces ocurriría, pero no aplica la pausa ni supone que el sensor siempre la vea.`,
+    `Generado con <code>OneStopStudyTest</code> (app/src/test/.../flightcore/sim). Para repetirlo: <code>gradlew :app:testDebugUnitTest --tests "*OneStopStudyTest"</code>; el resultado queda en <code>app/build/sim-output/onestop-study.html</code>.`,
+  ];
+  $('assumptions').innerHTML = asm.map(i => `<li>${i}</li>`).join('');
+}
+
+function initControls() {
+  segCtl($('c-drone'), D.drones.map(d => ({ id: d.id, label: d.id === 'm4e' ? 'Matrice 4E' : 'M400 + P1 50 mm' })), 'drone', render);
+  segCtl($('c-turbine'), D.turbines.map(t => ({ id: t.id, label: t.blade + ' m' })), 'turbine', render);
+  segCtl($('c-wind'), D.winds.map(w => ({ id: w.id, label: w.name })), 'wind', render);
+}
+function render() { renderSummary(); renderTime(); renderBreakdown(); renderDistance(); renderTraj(); renderWind(); renderLoss(); renderAll(); }
+$('gen').textContent = `Nexus Fly · Matrice 4E y Matrice 400 + Zenmuse P1 50 mm · palas de 40, 56, 67 y 87 m · generado ${D.generated.replace('T', ' ')}`;
+initControls(); render(); renderFindings();
+</script>
+</body>
+</html>
