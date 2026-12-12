@@ -40,15 +40,19 @@ class RemoteWtgmTest {
 
     @Test fun `el wtgm bajado de la base pasa el lector con su checksum`() {
         val stored = javaClass.getResource("/wtgm/db_El_Cortijo.wtgm")!!.readText().trim()
-        val text = RemoteWtgmParser.parseWtgm("[{\"wtgm\":$stored}]")
-        val file = WtgmReader.parse(text)
+        val file = WtgmReader.parse(stored)
         assertEquals("AW-125/3000", file.turbine.type)
         assertEquals(120.0, file.turbine.towerHeight!!, 0.0)
         assertEquals(62.5, file.turbine.bladeLength!!, 0.0)
         assertEquals(11, file.toTurbineJob().dimensions.size)
     }
 
-    @Test fun `si el job ya no existe se avisa`() {
-        try { RemoteWtgmParser.parseWtgm("[]"); fail() } catch (e: RemoteWtgmException) { assertTrue(e.message!!.contains("ya no existe")) }
+    @Test fun `la lista de app_project_wtgm acepta created_at nulo`() {
+        val rows = RemoteWtgmParser.parseList(
+            """[{"id":"x","wind_farm":"Bii Stinu","manufacturer":null,"wtg_model":"G80","tower_height_m":78,"rotor_diameter_m":80,"blade_length_m":40,"created_at":null}]"""
+        )
+        assertEquals(1, rows.size)
+        assertNull(rows[0].createdAt)
+        assertEquals("", rows[0].createdDay)
     }
 }

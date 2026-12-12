@@ -49,6 +49,8 @@ import mx.com.nexusio.fly.drone.onestop.job.DroneCatalog
 import mx.com.nexusio.fly.drone.onestop.job.OneStopJobDialog
 import mx.com.nexusio.fly.drone.onestop.job.ProjectTurbineStore
 import mx.com.nexusio.fly.drone.onestop.job.WtgmRemoteSource
+import mx.com.nexusio.fly.ui.AppApi
+import mx.com.nexusio.fly.ui.AppApiException
 
 // Imports DJI MSDK V5
 import dji.v5.common.error.IDJIError
@@ -221,13 +223,17 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
             activity = this,
             store = turbineStore,
             catalog = DroneCatalog.fromAssets(this),
-            remote = WtgmRemoteSource(supabaseUrl, anonKey) {
-                when (val t = SessionManager.freshToken(this, supabaseUrl, anonKey)) {
-                    is SessionManager.Token.Valid -> t.value
-                    is SessionManager.Token.Offline -> t.value
-                    SessionManager.Token.LoginRequired -> ""
-                }
-            },
+            remote = WtgmRemoteSource(
+                supabaseUrl, anonKey,
+                projectId = { selectedProjectId },
+                token = {
+                    when (val t = SessionManager.freshToken(this, supabaseUrl, anonKey)) {
+                        is SessionManager.Token.Valid -> t.value
+                        is SessionManager.Token.Offline -> t.value
+                        SessionManager.Token.LoginRequired -> ""
+                    }
+                },
+            ),
             pickFile = { jobPicker.launch(arrayOf("*/*")) },
             onSaved = { actualizarVisibilidadRotorYValidar() },
         )
@@ -361,25 +367,20 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                 if (session is SessionManager.Token.Valid && isNetworkAvailable()) {
                     withContext(Dispatchers.Main) { mostrarToast("Actualizando proyectos...") }
 
-                    // RLS ya devuelve solo los proyectos asignados al piloto (project_assignments).
-                    val endpoint = "$supabaseUrl/rest/v1/projects?select=id,name,project_sites(sites(id,name,organizations(name)))&status=neq.archived&order=created_at.desc"
-                    val url = URL(endpoint)
-                    val connection = url.openConnection() as HttpURLConnection
-                    connection.requestMethod = "GET"
-                    connection.setRequestProperty("apikey", anonKey)
-                    connection.setRequestProperty("Authorization", "Bearer ${session.value}")
-
-                    when (connection.responseCode) {
-                        HttpURLConnection.HTTP_OK -> {
-                            jsonResponse = normalizarProyectos(connection.inputStream.bufferedReader().use { it.readText() })
-                            prefsSafety.edit().putString("cache_projects_$email", jsonResponse).apply()
-                        }
-                        HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN -> {
+                    // El servidor ya devuelve solo los proyectos del piloto, en la forma que usa la pantalla.
+                    try {
+                        jsonResponse = AppApi.flightProjects(supabaseUrl, anonKey, session.value).toString()
+                        prefsSafety.edit().putString("cache_projects_$email", jsonResponse).apply()
+                    } catch (e: AppApiException) {
+                        if (e.status == HttpURLConnection.HTTP_UNAUTHORIZED || e.status == HttpURLConnection.HTTP_FORBIDDEN) {
                             // Sesión de una versión anterior (sin refresh token) ya vencida
                             SessionManager.expire(this@MainActivity)
                             withContext(Dispatchers.Main) { mostrarToast("Tu sesión venció: inicia sesión de nuevo para actualizar. Se muestran los proyectos guardados.") }
+                        } else {
+                            withContext(Dispatchers.Main) { mostrarToast("No se pudo actualizar: se muestran los proyectos guardados.") }
                         }
-                        else -> withContext(Dispatchers.Main) { mostrarToast("No se pudo actualizar: se muestran los proyectos guardados.") }
+                    } catch (e: java.io.IOException) {
+                        withContext(Dispatchers.Main) { mostrarToast("No se pudo actualizar: se muestran los proyectos guardados.") }
                     }
                 } else if (session is SessionManager.Token.LoginRequired) {
                     withContext(Dispatchers.Main) { mostrarToast("Tu sesión venció: inicia sesión de nuevo para actualizar. Se muestran los proyectos guardados.") }
@@ -424,12 +425,12 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                         override fun onItemSelected(p0: AdapterView<*>?, p1: View?, pos: Int, p3: Long) {
                             val project = projectsList[pos]
                             selectedProjectId = project.getString("id")
-                            selectedWindFarm = project.optString("wind_farm", "").ifEmpty { null }
+                            selectedWindFarm = textoDe(project, "wind_farm")
 
                             prefsSafety.edit().putString("last_selected_project_id", selectedProjectId).apply()
 
-                            tvProjectClient.text = "Cliente: ${project.optString("client", "No definido")}"
-                            tvProjectFarm.text = "Parque: ${project.optString("wind_farm", "No definido")}"
+                            tvProjectClient.text = "Cliente: ${textoDe(project, "client") ?: "No definido"}"
+                            tvProjectFarm.text = "Parque: ${textoDe(project, "wind_farm") ?: "No definido"}"
 
                             descargarTurbinasDelProyecto(project)
                             actualizarVisibilidadRotorYValidar()
@@ -451,36 +452,13 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         }
     }
 
-    /** Traduce projects+project_sites+sites del backend Nexus al formato que usa la pantalla: id, name, client, wind_farm, site_ids. */
-    private fun normalizarProyectos(raw: String): String {
-        val src = JSONArray(raw)
-        val out = JSONArray()
-        for (i in 0 until src.length()) {
-            val p = src.getJSONObject(i)
-            val links = p.optJSONArray("project_sites") ?: JSONArray()
-            val siteIds = JSONArray()
-            val siteNames = mutableListOf<String>()
-            var client = ""
-            for (j in 0 until links.length()) {
-                val site = links.getJSONObject(j).optJSONObject("sites") ?: continue
-                siteIds.put(site.getString("id"))
-                siteNames.add(site.getString("name"))
-                if (client.isEmpty()) client = site.optJSONObject("organizations")?.optString("name", "") ?: ""
-            }
-            out.put(JSONObject().apply {
-                put("id", p.getString("id"))
-                put("name", p.getString("name"))
-                put("client", client.ifEmpty { "No definido" })
-                put("wind_farm", siteNames.joinToString(", "))
-                put("site_ids", siteIds)
-            })
-        }
-        return out.toString()
-    }
+    /** Texto de un campo del proyecto; null si falta, es null en el servidor o está vacío (optString daría "null"). */
+    private fun textoDe(project: JSONObject, key: String): String? =
+        if (project.isNull(key)) null else project.optString(key).ifEmpty { null }
 
     private fun descargarTurbinasDelProyecto(project: JSONObject) {
         val projectId = project.getString("id")
-        val windFarmName = project.optString("wind_farm", "")
+        val windFarmName = textoDe(project, "wind_farm").orEmpty()
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -501,26 +479,11 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
 
                 if (isNetworkAvailable()) {
                     if (farmId.isNotEmpty()) {
-                        val masterUrl = URL("$supabaseUrl/rest/v1/assets?site_id=in.($farmId)&kind=eq.wind_turbine&select=id,name,wind_turbine_specs(blade_length_m)&order=name.asc")
-                        val masterConn = masterUrl.openConnection() as HttpURLConnection
-                        masterConn.setRequestProperty("apikey", anonKey)
-                        masterConn.setRequestProperty("Authorization", "Bearer $token")
-
-                        if (masterConn.responseCode == HttpURLConnection.HTTP_OK) {
-                            masterTurbinesJson = masterConn.inputStream.bufferedReader().use { it.readText() }
+                        try {
+                            val (masterArr, supaArray) = AppApi.turbinesFromRpc(AppApi.projectTurbines(supabaseUrl, anonKey, token, projectId))
+                            masterTurbinesJson = masterArr.toString()
                             prefsSafety.edit().putString("cache_master_turbines_$projectId", masterTurbinesJson).apply()
-                        }
 
-                        val projectTurbinesUrl = URL("$supabaseUrl/rest/v1/inspections?project_id=eq.$projectId&select=asset_id,status,inspected_at,blade_length_m")
-                        val projectConn = projectTurbinesUrl.openConnection() as HttpURLConnection
-                        projectConn.setRequestProperty("apikey", anonKey)
-                        projectConn.setRequestProperty("Authorization", "Bearer $token")
-
-                        if (projectConn.responseCode == HttpURLConnection.HTTP_OK) {
-                            val supaStr = projectConn.inputStream.bufferedReader().use { it.readText() }
-                            val supaArray = JSONArray(supaStr)
-
-                            val masterArr = JSONArray(masterTurbinesJson)
                             val assetById = (0 until masterArr.length()).associate { masterArr.getJSONObject(it).getString("id") to masterArr.getJSONObject(it) }
 
                             for (i in 0 until supaArray.length()) {
@@ -552,6 +515,10 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                             val mergedArray = JSONArray()
                             localMap.values.forEach { mergedArray.put(it) }
                             prefsSafety.edit().putString("cache_inspected_turbines_$projectId", mergedArray.toString()).apply()
+                        } catch (e: AppApiException) {
+                            // Sin acceso o error del servidor: se siguen usando las turbinas guardadas
+                        } catch (e: java.io.IOException) {
+                            // Sin red: se siguen usando las turbinas guardadas
                         }
                     }
                 }
