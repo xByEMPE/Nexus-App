@@ -1,6 +1,8 @@
 package mx.com.nexusio.fly.license
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import mx.com.nexusio.fly.BuildConfig
 import mx.com.nexusio.fly.ui.BackendConfig
 import mx.com.nexusio.fly.ui.SessionManager
@@ -10,6 +12,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+
+/**
+ * Rechazo local (no viene del servidor): el lote recibido no verifica con la llave pública de la app (firma o
+ * contenido ilegible), o la app no trae llave. Se guarda y se muestra como los rechazos del servidor.
+ */
+internal const val LEASE_UNVERIFIED = "lease_unverified"
 
 enum class SyncOutcome { SYNCED, OFFLINE, NO_RC, REFUSED, FAILED }
 
@@ -36,7 +44,11 @@ data class LicenseView(
  * enviado y se manda en la siguiente vuelta.
  *
  * [preflight] se consulta antes de armar el reporte (armarlo marca el lote como reportado): `null` si se puede
- * enviar; si no, el resultado que se tomaría de [send] (`Offline` sin red, `Failed` sin sesión).
+ * enviar; si no, el resultado que se tomaría de [send] (`Offline`/`NotSent` sin red, `Failed` sin sesión).
+ * Si [send] responde [SyncResult.NotSent] (la petición seguro no salió), la marca de reportado vuelve a como estaba
+ * antes de armar ese reporte; con [SyncResult.Offline] (pudo haber llegado) se conserva.
+ *
+ * Sin [publicKey] ningún lote verifica: no se llama al servidor y [status] lo explica con [LEASE_UNVERIFIED].
  */
 class Licensing(
     private val storage: LicenseStorage,
@@ -68,6 +80,7 @@ class Licensing(
      * Así la recarga (reporte vacío) se manda a lo más una vez por llamada.
      */
     fun sync(projectId: String): SyncOutcome = synchronized(syncLock) {
+        if (publicKey.isBlank()) return SyncOutcome.FAILED
         val rc = synchronized(lock) {
             ensureLoaded()
             serials.rcSerial() ?: ledger(projectId).lease()?.rcSerial
@@ -75,22 +88,23 @@ class Licensing(
 
         when (try { preflight() } catch (e: Exception) { SyncResult.Failed("internal_error", 0) }) {
             null -> Unit
-            SyncResult.Offline -> return SyncOutcome.OFFLINE
+            SyncResult.Offline, SyncResult.NotSent -> return SyncOutcome.OFFLINE
             else -> return SyncOutcome.FAILED
         }
 
         var calls = 0
         while (calls < MAX_CALLS) {
-            val (body, sent) = synchronized(lock) {
+            val (body, sent, markBefore) = synchronized(lock) {
                 val ledger = ledger(projectId)
                 val lease = ledger.lease()
                 val needLease = lease == null || lease.rcSerial != rc
                 if (calls > 0 && !needLease && ledger.events().isEmpty()) return SyncOutcome.SYNCED
+                val markBefore = ledger.reportedMark()
                 val report = ledger.buildReport()
                 if (report == null && !needLease) return SyncOutcome.SYNCED
                 // La marca de reportado debe sobrevivir aunque la app muera durante el envío.
                 if (!persist()) return SyncOutcome.FAILED
-                requestBody(projectId, rc, report) to report
+                Triple(requestBody(projectId, rc, report), report, markBefore)
             }
             val result = try {
                 send(body)
@@ -102,7 +116,15 @@ class Licensing(
                 val ledger = ledger(projectId)
                 when (result) {
                     is SyncResult.Ok -> {
-                        if (!ledger.adopt(result.lease, sent, installId, rc)) return SyncOutcome.FAILED
+                        if (!ledger.adopt(result.lease, sent, installId, rc)) {
+                            // Firma o contenido que no verifica: llave pública equivocada o app vieja. Se explica
+                            // al piloto en vez de dejarlo con "sin licencia".
+                            if (LeaseVerifier.verify(result.lease, publicKey) == null) {
+                                refusals[projectId] = LEASE_UNVERIFIED
+                                persist()
+                            }
+                            return SyncOutcome.FAILED
+                        }
                         refusals.remove(projectId)
                         persist()
                     }
@@ -129,6 +151,12 @@ class Licensing(
                         return SyncOutcome.REFUSED
                     }
                     SyncResult.Offline -> return SyncOutcome.OFFLINE
+                    SyncResult.NotSent -> {
+                        // El servidor no vio este reporte: el lote se puede seguir gastando hasta que haya red.
+                        ledger.restoreReported(markBefore)
+                        persist()
+                        return SyncOutcome.OFFLINE
+                    }
                 }
             }
         }
@@ -164,8 +192,9 @@ class Licensing(
         }
     }
 
-    /** `null` si no hay lote ni rechazo guardado. */
+    /** `null` si no hay lote ni rechazo guardado. Sin llave pública: [LEASE_UNVERIFIED], sin red ni lote. */
     fun status(projectId: String): LicenseView? = synchronized(lock) {
+        if (publicKey.isBlank()) return LicenseView("", 0, 0, 0, LEASE_UNVERIFIED)
         ensureLoaded()
         val ledger = ledger(projectId)
         val refusal = refusals[projectId]
@@ -255,12 +284,29 @@ object LicensingProvider {
             send = { body ->
                 when (val t = SessionManager.freshToken(app, url, anon)) {
                     is SessionManager.Token.Valid -> LicenseClient.post(url + FUNCTION_PATH, anon, t.value, body)
+                    // Sin token por falta de red: no se mandó nada.
+                    is SessionManager.Token.Offline -> SyncResult.NotSent
                     else -> blocked(t)!!
                 }
             },
             clock = ::utcNowIso,
-            preflight = { blocked(SessionManager.freshToken(app, url, anon)) },
+            // El token puede seguir "vigente" sin red (~58 min): primero se pregunta al sistema si hay internet.
+            preflight = { if (!hasInternet(app)) SyncResult.Offline else blocked(SessionManager.freshToken(app, url, anon)) },
         )
+    }
+
+    /**
+     * Red activa con internet y validada por el sistema (minSdk 24: `activeNetwork` y `NET_CAPABILITY_VALIDATED`
+     * existen desde API 23). Una red sin validar (portal cautivo, Wi-Fi del dron) cuenta como sin red.
+     */
+    private fun hasInternet(ctx: Context): Boolean = try {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        caps != null &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    } catch (e: Exception) {
+        false
     }
 
     /** `null` si el token sirve; si no, lo que daría el envío. */

@@ -36,6 +36,13 @@ object AppApi {
     /** Un caché viejo sin el campo da `false`. */
     fun isClientPilot(project: JSONObject): Boolean = project.optBoolean("is_client_pilot", false)
 
+    /**
+     * ¿El caché de proyectos dice qué proyectos son de piloto cliente? Uno guardado por la app 3.0 no trae
+     * `is_client_pilot`: leerlo daría `false` (técnico, sin licencia) en proyectos que sí la piden, así que no se usa.
+     */
+    fun cacheHasRoleInfo(arr: JSONArray): Boolean =
+        (0 until arr.length()).all { arr.optJSONObject(it)?.has("is_client_pilot") == true }
+
     /** (turbinas, inspecciones) con la forma que guardan `cache_master_turbines_<pid>` y la mezcla de inspeccionadas. */
     fun turbinesFromRpc(json: JSONObject): Pair<JSONArray, JSONArray> =
         (json.optJSONArray("turbines") ?: JSONArray()) to (json.optJSONArray("inspections") ?: JSONArray())

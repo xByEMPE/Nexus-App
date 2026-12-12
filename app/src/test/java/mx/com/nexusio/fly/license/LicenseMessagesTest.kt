@@ -127,26 +127,84 @@ class LicenseMessagesTest {
         assertEquals(emptySet<String>(), LicenseMessages.allowedMethods("c_futuro"))
     }
 
-    // --- assetIdFor ---
+    // --- assetIdForSelection: respaldo por nombre (sin id guardado) ---
 
     @Test
-    fun assetIdForFindsTurbineByName() {
+    fun assetIdForSelectionFindsTurbineByName() {
         val cache = """[{"id":"a-1","name":"WTG-01"},{"id":"a-2","name":"WTG-02"}]"""
-        assertEquals("a-2", LicenseMessages.assetIdFor(cache, "WTG-02"))
+        assertEquals("a-2", LicenseMessages.assetIdForSelection(cache, null, "WTG-02"))
     }
 
     @Test
-    fun assetIdForMissingTurbineOrBadCacheIsNull() {
-        assertNull(LicenseMessages.assetIdFor("""[{"id":"a-1","name":"WTG-01"}]""", "WTG-09"))
-        assertNull(LicenseMessages.assetIdFor("""[{"name":"WTG-01"}]""", "WTG-01"))
-        assertNull(LicenseMessages.assetIdFor("""[{"id":"","name":"WTG-01"}]""", "WTG-01"))
-        assertNull(LicenseMessages.assetIdFor("[]", "WTG-01"))
-        assertNull(LicenseMessages.assetIdFor("no es json", "WTG-01"))
-        assertNull(LicenseMessages.assetIdFor(null, "WTG-01"))
+    fun assetIdForSelectionMissingTurbineOrBadCacheIsNull() {
+        assertNull(LicenseMessages.assetIdForSelection("""[{"id":"a-1","name":"WTG-01"}]""", null, "WTG-09"))
+        assertNull(LicenseMessages.assetIdForSelection("""[{"name":"WTG-01"}]""", null, "WTG-01"))
+        assertNull(LicenseMessages.assetIdForSelection("""[{"id":"","name":"WTG-01"}]""", null, "WTG-01"))
+        assertNull(LicenseMessages.assetIdForSelection("[]", null, "WTG-01"))
+        assertNull(LicenseMessages.assetIdForSelection("no es json", null, "WTG-01"))
+        assertNull(LicenseMessages.assetIdForSelection(null, null, "WTG-01"))
     }
 
     @Test
     fun turbineNotFoundText() {
         assertEquals("No se encontró la turbina en el proyecto.", LicenseMessages.TURBINE_NOT_FOUND)
+    }
+
+    // --- lease_unverified y sincronización fallida ---
+
+    @Test
+    fun refusalLeaseUnverified() {
+        assertEquals(
+            "No se pudo verificar la licencia. Actualiza la app o avisa a soporte.",
+            LicenseMessages.refusal("lease_unverified")
+        )
+    }
+
+    @Test
+    fun statusLineFailedSyncWithoutLeaseOrRefusalShowsGenericFailure() {
+        assertEquals("No se pudo validar la licencia.", LicenseMessages.statusLine(null, offline = false, failed = true))
+        assertEquals(
+            "No se pudo validar la licencia.",
+            LicenseMessages.statusLine(LicenseView("", 0, 0, 0, null), offline = false, failed = true)
+        )
+    }
+
+    @Test
+    fun statusLineFailedSyncKeepsLeaseNumbersAndRefusalText() {
+        assertEquals(
+            "Licencia: 3/10 máquinas · 4 turbinas disponibles en este control",
+            LicenseMessages.statusLine(view(), offline = false, failed = true)
+        )
+        assertEquals(
+            "Se alcanzó el número de controles de la licencia.",
+            LicenseMessages.statusLine(LicenseView("", 0, 0, 0, "controller_limit"), offline = false, failed = true)
+        )
+    }
+
+    // --- assetIdForSelection: identidad de la turbina por id ---
+
+    private val dupCache = """[{"id":"a-1","name":"WTG-01"},{"id":"a-2","name":"WTG-02"},{"id":"b-1","name":"WTG-01"}]"""
+
+    @Test
+    fun selectionUsesTheRowIdEvenWithDuplicateNames() {
+        assertEquals("b-1", LicenseMessages.assetIdForSelection(dupCache, "b-1", "WTG-01"))
+        assertEquals("a-1", LicenseMessages.assetIdForSelection(dupCache, "a-1", "WTG-01"))
+    }
+
+    @Test
+    fun selectionIdNotInThisProjectIsNull() {
+        // Turbina elegida en otro proyecto: no se reserva aquí.
+        assertNull(LicenseMessages.assetIdForSelection(dupCache, "z-9", "WTG-02"))
+        assertNull(LicenseMessages.assetIdForSelection("no es json", "a-1", "WTG-01"))
+        assertNull(LicenseMessages.assetIdForSelection(null, "a-1", "WTG-01"))
+    }
+
+    @Test
+    fun selectionWithoutIdFallsBackToAUniqueName() {
+        assertEquals("a-2", LicenseMessages.assetIdForSelection(dupCache, null, "WTG-02"))
+        assertEquals("a-2", LicenseMessages.assetIdForSelection(dupCache, "", "WTG-02"))
+        // Nombre repetido: ambiguo, se pide elegir de nuevo.
+        assertNull(LicenseMessages.assetIdForSelection(dupCache, null, "WTG-01"))
+        assertNull(LicenseMessages.assetIdForSelection(dupCache, null, "WTG-09"))
     }
 }

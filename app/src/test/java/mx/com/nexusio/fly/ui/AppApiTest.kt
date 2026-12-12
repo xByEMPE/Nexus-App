@@ -43,4 +43,11 @@ class AppApiTest {
         assertEquals("", rows[0].createdDay)
         assertEquals(57.5, rows[0].bladeLengthM!!, 0.0)
     }
+
+    @Test fun `un cache sin is_client_pilot no sirve y uno con el campo si`() {
+        assertFalse(AppApi.cacheHasRoleInfo(org.json.JSONArray("""[{"id":"p1","name":"A"}]""")))
+        assertFalse(AppApi.cacheHasRoleInfo(org.json.JSONArray("""[{"id":"p1","is_client_pilot":false},{"id":"p2"}]""")))
+        assertTrue(AppApi.cacheHasRoleInfo(org.json.JSONArray("""[{"id":"p1","is_client_pilot":false},{"id":"p2","is_client_pilot":true}]""")))
+        assertTrue(AppApi.cacheHasRoleInfo(org.json.JSONArray("[]")))
+    }
 }

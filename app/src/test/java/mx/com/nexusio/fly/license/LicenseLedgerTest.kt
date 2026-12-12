@@ -155,6 +155,36 @@ class LicenseLedgerTest {
     }
 
     @Test
+    fun restoreReported_undoesMarkOfAReportThatNeverLeft() {
+        val ledger = ledgerWith(lease("L1", 5))
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
+        val before = ledger.reportedMark()
+        assertNull(before)
+        ledger.buildReport()
+        assertTrue(ledger.isReported())
+
+        ledger.restoreReported(before)
+        assertFalse(ledger.isReported())
+        assertEquals(1, ledger.events().size)
+        assertEquals(StartDecision.Allowed, ledger.canStart(t(2), "one_stop", rc))
+        // Persistido sin la marca.
+        assertFalse(LicenseLedger.fromJson(ledger.toJson(), project, publicKey).isReported())
+    }
+
+    @Test
+    fun restoreReported_keepsAnEarlierMark() {
+        val ledger = ledgerWith(lease("L1", 5))
+        ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))
+        ledger.buildReport()
+        val before = ledger.reportedMark()
+        assertEquals("L1", before)
+        ledger.buildReport()
+
+        ledger.restoreReported(before)
+        assertTrue(ledger.isReported())
+    }
+
+    @Test
     fun adopt_acksSentEventsOnly() {
         val ledger = ledgerWith(lease("L1", 2))
         ledger.recordReserved(t(1), "one_stop", rc, null, at, e(1))

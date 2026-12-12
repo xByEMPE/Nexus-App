@@ -88,6 +88,8 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
     private val KEY_LIC_PROJECT = "license_flight_project_id"
     private val KEY_LIC_ASSET = "license_flight_asset_id"
     private val KEY_LIC_METHOD = "license_flight_method"
+    // asset_id de la fila elegida: los nombres de turbina se pueden repetir entre sitios de un proyecto
+    private val KEY_LAST_TURBINE_ASSET = "last_selected_turbine_asset_id"
 
     // URL Y KEY DE SUPABASE
     private val supabaseUrl = BackendConfig.SUPABASE_URL
@@ -116,6 +118,8 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
     private var turbinesList = mutableListOf<JSONObject>()
 
     private var selectedTurbineName: String? = null
+    /** `id` (asset) de la fila elegida en la lista de turbinas; null si no hay o si viene de una versión anterior. */
+    private var selectedTurbineAssetId: String? = null
     private var selectedProjectId: String? = null
 
     // Datos de turbina One-Stop (job + altura de buje), guardados por proyecto
@@ -136,6 +140,8 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
     private var licenseProjectId: String? = null
     /** Proyectos cuya última sincronización terminó sin conexión (solo hilo principal). */
     private val licenseOffline = mutableSetOf<String>()
+    /** Proyectos cuya última sincronización terminó en FAILED (solo hilo principal). */
+    private val licenseFailed = mutableSetOf<String>()
     private var licenseSyncRunning = false
     private var licenseSyncPending: String? = null
 
@@ -185,7 +191,8 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
 
                 borrarProgresoInspeccion()
                 selectedTurbineName = null
-                prefsSafety.edit().remove("last_selected_turbine").apply()
+                selectedTurbineAssetId = null
+                prefsSafety.edit().remove("last_selected_turbine").remove(KEY_LAST_TURBINE_ASSET).apply()
 
                 if (projectsList.isNotEmpty() && spinnerProject.selectedItemPosition >= 0) {
                     val currentProject = projectsList[spinnerProject.selectedItemPosition]
@@ -210,7 +217,8 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
 
                     borrarProgresoInspeccion()
                     selectedTurbineName = null
-                    prefsSafety.edit().remove("last_selected_turbine").apply()
+                    selectedTurbineAssetId = null
+                    prefsSafety.edit().remove("last_selected_turbine").remove(KEY_LAST_TURBINE_ASSET).apply()
 
                     if (projectsList.isNotEmpty() && spinnerProject.selectedItemPosition >= 0) {
                         val currentProject = projectsList[spinnerProject.selectedItemPosition]
@@ -342,6 +350,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         if (lastLength > 0f) etBladeLength.setText(lastLength.toString())
 
         selectedTurbineName = prefsSafety.getString("last_selected_turbine", null)
+        selectedTurbineAssetId = prefsSafety.getString(KEY_LAST_TURBINE_ASSET, null)
         selectedProjectId = prefsSafety.getString("last_selected_project_id", null)
 
         checkAndRequestPermissions()
@@ -358,10 +367,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         if (SessionManager.email(this).isNotEmpty() && projectsList.isEmpty()) {
             descargarProyectos()
         }
-        licenseProjectId?.let { pid ->
-            actualizarEstadoLicencia()
-            sincronizarLicencia(pid)
-        }
+        licenseProjectId?.let { sincronizarLicenciaSiHayRed(it) }
         FlightLogUploader.upload(this)
     }
 
@@ -416,7 +422,10 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                     withContext(Dispatchers.Main) { mostrarToast("Modo Offline: Cargando proyectos locales...") }
                 }
 
-                val jsonArray = JSONArray(jsonResponse.ifBlank { "[]" })
+                var jsonArray = JSONArray(jsonResponse.ifBlank { "[]" })
+                // Caché de la app 3.0 (sin is_client_pilot): no se sabe qué proyectos piden licencia; se trata como
+                // si no hubiera caché hasta descargar de nuevo con red.
+                if (!AppApi.cacheHasRoleInfo(jsonArray)) jsonArray = JSONArray()
                 projectsList.clear()
                 val nombresProyectos = mutableListOf<String>()
 
@@ -465,7 +474,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                             // Licencia solo en proyectos de piloto cliente; en los demás se oculta y no se sincroniza.
                             licenseProjectId = if (AppApi.isClientPilot(project)) selectedProjectId else null
                             actualizarEstadoLicencia()
-                            licenseProjectId?.let { sincronizarLicencia(it) }
+                            licenseProjectId?.let { sincronizarLicenciaSiHayRed(it) }
 
                             descargarTurbinasDelProyecto(project)
                             actualizarVisibilidadRotorYValidar()
@@ -566,10 +575,14 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                     return@launch
                 }
 
+                // masterTurbines y masterTurbineIds van en paralelo: la posición en la lista es el índice en el caché.
                 val masterTurbines = mutableListOf<String>()
+                val masterTurbineIds = mutableListOf<String?>()
                 val turbArray = JSONArray(masterTurbinesJson)
                 for (i in 0 until turbArray.length()) {
-                    masterTurbines.add(turbArray.getJSONObject(i).getString("name"))
+                    val t = turbArray.getJSONObject(i)
+                    masterTurbines.add(t.getString("name"))
+                    masterTurbineIds.add(if (t.isNull("id")) null else t.optString("id").ifEmpty { null })
                 }
 
                 val inspectedSet = mutableSetOf<String>()
@@ -600,8 +613,11 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                             val view = super.getView(position, convertView, parent) as TextView
                             val tName = getItem(position) ?: ""
+                            // Con id guardado se marca solo esa fila (puede haber nombres repetidos).
+                            val isSelected = selectedTurbineAssetId?.let { it == masterTurbineIds.getOrNull(position) }
+                                ?: (tName == selectedTurbineName)
 
-                            if (tName == selectedTurbineName) {
+                            if (isSelected) {
                                 view.setBackgroundResource(R.drawable.bg_nx_row_selected)
                                 view.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nx_fg))
                                 view.text = if (inspectedSet.contains(tName)) "$tName ✓" else tName
@@ -622,7 +638,11 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
 
                     lvPendingTurbines.setOnItemClickListener { _, _, position, _ ->
                         selectedTurbineName = masterTurbines[position]
-                        prefsSafety.edit().putString("last_selected_turbine", selectedTurbineName).apply()
+                        selectedTurbineAssetId = masterTurbineIds[position]
+                        prefsSafety.edit()
+                            .putString("last_selected_turbine", selectedTurbineName)
+                            .putString(KEY_LAST_TURBINE_ASSET, selectedTurbineAssetId)
+                            .apply()
 
                         val bLen = turbLengthMap[selectedTurbineName] ?: 0.0
                         if (bLen > 0.0) {
@@ -720,6 +740,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
 
         prefsSafety.edit().apply {
             putString("last_selected_turbine", turbineName)
+            putString(KEY_LAST_TURBINE_ASSET, selectedTurbineAssetId)
             putString("last_selected_project_id", selectedProjectId)
             apply()
         }
@@ -800,7 +821,9 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                 val licMethod = if (isOneStop) LeasePayload.METHOD_ONE_STOP else LeasePayload.METHOD_THREE_STOP
                 var licAssetId: String? = null
                 if (licPid != null) {
-                    val assetId = LicenseMessages.assetIdFor(prefsSafety.getString("cache_master_turbines_$licPid", "[]"), turbineName)
+                    val assetId = LicenseMessages.assetIdForSelection(
+                        prefsSafety.getString("cache_master_turbines_$licPid", "[]"), selectedTurbineAssetId, turbineName
+                    )
                     if (assetId == null) {
                         mostrarAvisoLicencia(LicenseMessages.TURBINE_NOT_FOUND)
                         return@setPositiveButton
@@ -889,7 +912,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
             return
         }
         val view = licensing.status(pid)
-        tvLicenseStatus.text = LicenseMessages.statusLine(view, offline = pid in licenseOffline)
+        tvLicenseStatus.text = LicenseMessages.statusLine(view, offline = pid in licenseOffline, failed = pid in licenseFailed)
         tvLicenseStatus.visibility = View.VISIBLE
 
         val allowed = LicenseMessages.allowedMethods(view?.packageCode)
@@ -910,9 +933,24 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
             withContext(Dispatchers.Main) {
                 licenseSyncRunning = false
                 if (outcome == SyncOutcome.OFFLINE) licenseOffline.add(projectId) else licenseOffline.remove(projectId)
+                if (outcome == SyncOutcome.FAILED) licenseFailed.add(projectId) else licenseFailed.remove(projectId)
                 if (!isDestroyed) actualizarEstadoLicencia()
                 licenseSyncPending?.let { next -> licenseSyncPending = null; sincronizarLicencia(next) }
             }
+        }
+    }
+
+    /**
+     * Sincroniza solo con red: sin ella ni se intenta (armar el reporte marcaría el lote como reportado y el piloto
+     * no podría empezar turbinas nuevas en campo). Sin red se marca "sin conexión" y se refresca la línea.
+     */
+    private fun sincronizarLicenciaSiHayRed(projectId: String) {
+        if (isNetworkAvailable()) {
+            actualizarEstadoLicencia()
+            sincronizarLicencia(projectId)
+        } else {
+            licenseOffline.add(projectId)
+            actualizarEstadoLicencia()
         }
     }
 
@@ -924,8 +962,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         prefsSafety.edit().remove(KEY_LIC_PROJECT).remove(KEY_LIC_ASSET).remove(KEY_LIC_METHOD).apply()
         if (pid == null || assetId == null || method == null) return
         licensing.onTurbineCompleted(pid, assetId, method)
-        actualizarEstadoLicencia()
-        if (isNetworkAvailable()) sincronizarLicencia(pid)
+        sincronizarLicenciaSiHayRed(pid)
     }
 
     // ==========================================

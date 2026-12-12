@@ -98,7 +98,8 @@ sealed interface StartDecision {
  * (reserved/completed) pendiente de reportar, el armado del reporte y la adopción del lote que responde el servidor.
  *
  * - Un lote cuyo reporte ya se armó queda **reportado**: no se gasta en turbinas nuevas (haya llegado o no la
- *   respuesta); las turbinas ya tomadas se siguen volando.
+ *   respuesta); las turbinas ya tomadas se siguen volando. Solo si el reporte seguro no salió se quita la marca
+ *   ([restoreReported]).
  * - Los eventos solo salen de la bitácora cuando el servidor acusa el reporte que los llevaba ([adopt] o
  *   [acknowledgeRefused]); mientras tanto [buildReport] los vuelve a mandar (el servidor deduplica por
  *   `client_event_id`).
@@ -125,6 +126,17 @@ class LicenseLedger(val projectId: String, private val publicKey: String) {
 
     /** El reporte del lote vigente ya se armó (y quizá se envió): no se gasta en turbinas nuevas. */
     fun isReported(): Boolean = payload != null && payload?.leaseId == reportedLeaseId
+
+    /** La marca de reportado tal como está (el `lease_id` marcado o `null`), para [restoreReported]. */
+    internal fun reportedMark(): String? = reportedLeaseId
+
+    /**
+     * El reporte que armó [buildReport] seguro no salió (sin red antes de enviar): la marca vuelve a [previous],
+     * su valor antes de armarlo. Una marca anterior se conserva: ese reporte quizá sí llegó. Los eventos no se tocan.
+     */
+    fun restoreReported(previous: String?) {
+        reportedLeaseId = previous
+    }
 
     fun freePermits(): Int {
         val l = payload ?: return 0

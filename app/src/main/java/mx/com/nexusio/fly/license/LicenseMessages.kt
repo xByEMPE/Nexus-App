@@ -27,6 +27,7 @@ object LicenseMessages {
         "controller_revoked" -> "Este control fue dado de baja de la licencia."
         "controller_limit" -> "Se alcanzó el número de controles de la licencia."
         "license_missing" -> "El proyecto no tiene licencia."
+        LEASE_UNVERIFIED -> "No se pudo verificar la licencia. Actualiza la app o avisa a soporte."
         else -> "No se pudo validar la licencia."
     }
 
@@ -37,11 +38,14 @@ object LicenseMessages {
 
     /**
      * La línea de estado según `Licensing.status`: con lote, los números; sin lote (`null` o `packageCode == ""`),
-     * el último rechazo o, si no hay, que falta licencia en este control.
+     * el último rechazo; si no hay y la última sincronización terminó en `FAILED` ([failed]), que no se pudo validar;
+     * si no, que falta licencia en este control.
      */
-    fun statusLine(v: LicenseView?, offline: Boolean): String = when {
+    fun statusLine(v: LicenseView?, offline: Boolean, failed: Boolean = false): String = when {
         v != null && v.packageCode.isNotEmpty() -> status(v, offline)
         v?.lastRefusal != null -> refusal(v.lastRefusal)
+        // La última sincronización falló (sesión, servidor): no es falta de red, no se pide "conéctate".
+        failed -> refusal("")
         else -> deny(DenyReason.NO_LEASE)
     }
 
@@ -61,13 +65,23 @@ object LicenseMessages {
         else -> false
     }
 
-    /** `id` de la turbina [turbineName] en el caché `cache_master_turbines_<pid>` (elementos `{id, name}`); `null` si no está. */
-    fun assetIdFor(masterTurbinesJson: String?, turbineName: String): String? = try {
-        val arr = JSONArray(masterTurbinesJson ?: return null)
-        (0 until arr.length())
-            .mapNotNull { arr.optJSONObject(it) }
-            .firstOrNull { it.optString("name") == turbineName }
-            ?.let { if (it.isNull("id")) null else it.optString("id").ifEmpty { null } }
+    /**
+     * `asset_id` de la turbina elegida, comprobado contra el caché `cache_master_turbines_<pid>` (elementos
+     * `{id, name}`) del proyecto de la licencia. Un parque puede repetir nombres, así que manda el id de la fila
+     * elegida ([selectedAssetId]): sirve solo si está en el caché de este proyecto (una turbina elegida en otro
+     * proyecto da `null`). Sin id (preferencias de una versión anterior) se busca por [turbineName], pero solo si
+     * el nombre es único; repetido o ausente da `null` y el piloto la vuelve a elegir.
+     */
+    fun assetIdForSelection(masterTurbinesJson: String?, selectedAssetId: String?, turbineName: String): String? = try {
+        val rows = JSONArray(masterTurbinesJson ?: return null).let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        }
+        fun idOf(o: org.json.JSONObject) = if (o.isNull("id")) null else o.optString("id").ifEmpty { null }
+        if (!selectedAssetId.isNullOrEmpty()) {
+            selectedAssetId.takeIf { id -> rows.any { idOf(it) == id } }
+        } else {
+            rows.filter { it.optString("name") == turbineName }.singleOrNull()?.let(::idOf)
+        }
     } catch (e: org.json.JSONException) {
         null
     }

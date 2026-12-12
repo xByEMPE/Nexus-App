@@ -9,6 +9,7 @@ plugins {
 def localProps = new Properties()
 def localPropsFile = rootProject.file('local.properties')
 if (localPropsFile.exists()) localPropsFile.withInputStream { localProps.load(it) }
+def licensePublicKey = localProps.getProperty('LICENSE_PUBLIC_KEY', '').trim()
 
 android {
     namespace 'mx.com.nexusio.fly'
@@ -25,8 +26,9 @@ android {
 
         manifestPlaceholders = [DJI_API_KEY: localProps.getProperty('DJI_API_KEY', 'REEMPLAZAR_DJI_API_KEY')]
         // Llave pública Ed25519 (base64url) de los lotes de licencia. Va en local.properties: LICENSE_PUBLIC_KEY=xxxx
-        // Si falta, ningún lote verifica y el piloto cliente queda bloqueado.
-        buildConfigField "String", "LICENSE_PUBLIC_KEY", "\"${localProps.getProperty('LICENSE_PUBLIC_KEY', '')}\""
+        // Si falta, ningún lote verifica y el piloto cliente queda bloqueado: el release no se construye sin ella
+        // (ver la guarda al final); el debug sí, para trabajar sin la llave.
+        buildConfigField "String", "LICENSE_PUBLIC_KEY", "\"${licensePublicKey}\""
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -130,6 +132,17 @@ dependencies {
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
     // Coroutines para MissionPort (flightcore)
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
+}
+
+// Guarda: un release sin LICENSE_PUBLIC_KEY dejaría a todos los pilotos cliente sin poder volar.
+// preReleaseBuild corre antes que todo lo demás del release (assemble, bundle, install).
+def licenseKeyMissing = licensePublicKey.isEmpty()
+tasks.matching {
+    it.name == 'preReleaseBuild' || it.name.startsWith('assembleRelease') || it.name.startsWith('bundleRelease')
+}.configureEach {
+    doFirst {
+        if (licenseKeyMissing) throw new GradleException("LICENSE_PUBLIC_KEY vacío en local.properties: el release no se puede construir sin la llave pública de licencias.")
+    }
 }
 
 configurations.all {

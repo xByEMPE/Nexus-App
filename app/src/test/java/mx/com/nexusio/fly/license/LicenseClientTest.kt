@@ -2,7 +2,16 @@ package mx.com.nexusio.fly.license
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
 
 class LicenseClientTest {
 
@@ -69,5 +78,30 @@ class LicenseClientTest {
         assertEquals(SyncResult.Failed("internal_error", 400), LicenseClient.parse(400, ""))
         assertEquals(SyncResult.Failed("internal_error", 403), LicenseClient.parse(403, "[]"))
         assertEquals(SyncResult.Failed("internal_error", 502), LicenseClient.parse(502, """{"message":"bad gateway"}"""))
+    }
+
+    // --- isNotSent: ¿el reporte seguro no salió? ---
+
+    @Test
+    fun connectPhaseFailuresBeforeTheBody_areNotSent() {
+        assertTrue(LicenseClient.isNotSent(UnknownHostException("x"), bodyStarted = false))
+        assertTrue(LicenseClient.isNotSent(ConnectException("x"), bodyStarted = false))
+        assertTrue(LicenseClient.isNotSent(NoRouteToHostException("x"), bodyStarted = false))
+        assertTrue(LicenseClient.isNotSent(SocketTimeoutException("connect timed out"), bodyStarted = false))
+        assertTrue(LicenseClient.isNotSent(SSLHandshakeException("x"), bodyStarted = false))
+    }
+
+    @Test
+    fun failuresOnceTheBodyStarted_mayHaveBeenApplied() {
+        assertFalse(LicenseClient.isNotSent(SocketTimeoutException("read timed out"), bodyStarted = true))
+        assertFalse(LicenseClient.isNotSent(SocketException("connection reset"), bodyStarted = true))
+        assertFalse(LicenseClient.isNotSent(UnknownHostException("x"), bodyStarted = true))
+        assertFalse(LicenseClient.isNotSent(IOException("x"), bodyStarted = true))
+    }
+
+    @Test
+    fun otherFailuresBeforeTheBody_areNotClassifiedAsNotSent() {
+        assertFalse(LicenseClient.isNotSent(SocketException("connection reset"), bodyStarted = false))
+        assertFalse(LicenseClient.isNotSent(IOException("x"), bodyStarted = false))
     }
 }

@@ -279,6 +279,7 @@ class LicensingSyncTest {
         val saved = savedLedger()
         assertEquals(1, saved.events().size)
         assertEquals(leaseId(1), saved.lease()!!.leaseId)
+        assertEquals(LEASE_UNVERIFIED, lic.status(project)!!.lastRefusal)
     }
 
     @Test
@@ -310,6 +311,118 @@ class LicensingSyncTest {
         assertEquals(saves, storage.saves)
         assertFalse(savedLedger().isReported())
         assertEquals(StartDecision.Allowed, lic.checkStart(project, t(1), "one_stop"))
+    }
+
+    // --- C1: sin red no se marca el lote como reportado ---
+
+    @Test
+    fun sync_preflightOffline_withEvents_leavesLeaseUsable() {
+        val lic = licensing()
+        lic.sync(project)
+        lic.onMissionStart(project, t(1), "one_stop")
+
+        preflight = SyncResult.Offline
+        assertEquals(SyncOutcome.OFFLINE, lic.sync(project))
+
+        assertEquals(1, server.bodies.size)
+        assertFalse(savedLedger().isReported())
+        assertEquals(1, savedLedger().events().size)
+        assertEquals(StartDecision.Allowed, lic.checkStart(project, t(2), "one_stop"))
+    }
+
+    @Test
+    fun sync_notSent_restoresReportedMark_nextTurbineAllowed() {
+        val lic = licensing()
+        lic.sync(project)
+        lic.onMissionStart(project, t(1), "one_stop")
+
+        server.queued += { SyncResult.NotSent }
+        assertEquals(SyncOutcome.OFFLINE, lic.sync(project))
+
+        val saved = savedLedger()
+        assertFalse(saved.isReported())
+        assertEquals(1, saved.events().size)
+        assertEquals(leaseId(1), saved.lease()!!.leaseId)
+        assertEquals(StartDecision.Allowed, lic.checkStart(project, t(2), "one_stop"))
+        assertEquals(StartDecision.Allowed, lic.onMissionStart(project, t(2), "one_stop"))
+        // Otra instancia sobre el mismo almacén tampoco lo ve reportado.
+        assertFalse(savedLedger().isReported())
+        assertEquals(2, savedLedger().events().size)
+    }
+
+    @Test
+    fun sync_notSent_afterAnEarlierPostWriteFailure_keepsTheMark() {
+        val lic = licensing()
+        lic.sync(project)
+        lic.onMissionStart(project, t(1), "one_stop")
+
+        server.queued += { SyncResult.Offline }
+        assertEquals(SyncOutcome.OFFLINE, lic.sync(project))
+        server.queued += { SyncResult.NotSent }
+        assertEquals(SyncOutcome.OFFLINE, lic.sync(project))
+
+        assertTrue(savedLedger().isReported())
+        assertEquals(StartDecision.Denied(DenyReason.NEEDS_SYNC), lic.checkStart(project, t(2), "one_stop"))
+    }
+
+    @Test
+    fun sync_postWriteFailure_keepsReportedMark() {
+        val lic = licensing()
+        lic.sync(project)
+        lic.onMissionStart(project, t(1), "one_stop")
+
+        server.queued += { SyncResult.Offline }
+        assertEquals(SyncOutcome.OFFLINE, lic.sync(project))
+
+        assertTrue(savedLedger().isReported())
+        assertEquals(1, savedLedger().events().size)
+        assertEquals(StartDecision.Denied(DenyReason.NEEDS_SYNC), lic.checkStart(project, t(2), "one_stop"))
+    }
+
+    @Test
+    fun sync_preflightNotSent_isOfflineWithoutSending() {
+        val lic = licensing()
+        lic.sync(project)
+        preflight = SyncResult.NotSent
+        assertEquals(SyncOutcome.OFFLINE, lic.sync(project))
+        assertEquals(1, server.bodies.size)
+    }
+
+    // --- I3: lote que no verifica ---
+
+    @Test
+    fun sync_unverifiableLease_recordsLeaseUnverified() {
+        val other = Ed25519PrivateKeyParameters(SecureRandom())
+        server.queued += { body -> server.ok(body, other) }
+        val lic = licensing()
+        assertEquals(SyncOutcome.FAILED, lic.sync(project))
+
+        assertEquals(LicenseView("", 0, 0, 0, LEASE_UNVERIFIED), lic.status(project))
+        assertEquals(LEASE_UNVERIFIED, licensing().status(project)!!.lastRefusal)
+        assertEquals(
+            "No se pudo verificar la licencia. Actualiza la app o avisa a soporte.",
+            LicenseMessages.statusLine(lic.status(project), offline = false)
+        )
+
+        // Un lote que sí verifica lo limpia.
+        assertEquals(SyncOutcome.SYNCED, lic.sync(project))
+        assertNull(lic.status(project)!!.lastRefusal)
+    }
+
+    @Test
+    fun sync_verifiedButForeignLease_isFailedWithoutUnverifiedRefusal() {
+        server.queued += { body -> server.ok(JSONObject(body.toString()).put("install_id", t(99))) }
+        val lic = licensing()
+        assertEquals(SyncOutcome.FAILED, lic.sync(project))
+        assertNull(lic.status(project))
+    }
+
+    @Test
+    fun blankPublicKey_statusExplainsWithoutNetwork_andSyncDoesNotCall() {
+        val lic = Licensing(storage, "  ", serials, server::send, { at }, preflight = { preflight })
+        assertEquals(LicenseView("", 0, 0, 0, LEASE_UNVERIFIED), lic.status(project))
+        assertEquals(SyncOutcome.FAILED, lic.sync(project))
+        assertTrue(server.bodies.isEmpty())
     }
 
     @Test

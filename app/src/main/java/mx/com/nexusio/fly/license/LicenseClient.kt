@@ -2,8 +2,13 @@ package mx.com.nexusio.fly.license
 
 import org.json.JSONObject
 import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
 
 /** Respuesta de la Edge Function `license-lease`. */
 sealed interface SyncResult {
@@ -16,9 +21,20 @@ sealed interface SyncResult {
     /** Cualquier otro error: no se aplicó nada. [code] es el `error` del servidor o `internal_error` si no se entiende. */
     data class Failed(val code: String, val status: Int) : SyncResult
 
-    /** Sin red (o sin sesión renovable por falta de red). */
+    /**
+     * Se cortó la red con la petición ya en camino (o pudo estarlo): el servidor quizá aplicó el reporte, así que
+     * el lote se queda marcado como reportado.
+     */
     object Offline : SyncResult {
         override fun toString() = "Offline"
+    }
+
+    /**
+     * Sin red y la petición seguro no salió (falló antes de escribir el cuerpo: DNS, conexión, TLS, o no había
+     * sesión renovable). El servidor no vio el reporte: el lote puede seguir gastándose.
+     */
+    object NotSent : SyncResult {
+        override fun toString() = "NotSent"
     }
 }
 
@@ -44,10 +60,26 @@ object LicenseClient {
         return SyncResult.Failed(error ?: "internal_error", status)
     }
 
-    /** POST bloqueante a [url] (la URL completa de la función). Una `IOException` da [SyncResult.Offline]. */
+    /**
+     * ¿La petición seguro no llegó al servidor? Solo si falló al conectar ([bodyStarted] `false`: DNS, conexión
+     * rechazada, sin ruta, tiempo de conexión agotado, TLS). Cualquier falla con el cuerpo ya en camino, o de otro
+     * tipo, cuenta como "quizá aplicado". Pura.
+     */
+    internal fun isNotSent(e: IOException, bodyStarted: Boolean): Boolean =
+        !bodyStarted && (
+            e is UnknownHostException || e is ConnectException || e is NoRouteToHostException ||
+                e is SocketTimeoutException || e is SSLHandshakeException
+            )
+
+    /**
+     * POST bloqueante a [url] (la URL completa de la función). Una `IOException` al conectar da
+     * [SyncResult.NotSent]; con el cuerpo ya en camino, [SyncResult.Offline] (ver [isNotSent]).
+     */
     fun post(url: String, anonKey: String, token: String, body: JSONObject): SyncResult {
         var conn: HttpURLConnection? = null
+        var bodyStarted = false
         return try {
+            val bytes = body.toString().toByteArray(Charsets.UTF_8)
             conn = URL(url).openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
             conn.connectTimeout = CONNECT_TIMEOUT_MS
@@ -56,13 +88,18 @@ object LicenseClient {
             conn.setRequestProperty("Authorization", "Bearer $token")
             conn.setRequestProperty("Content-Type", "application/json")
             conn.doOutput = true
-            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            // Largo fijo: el cuerpo se transmite al escribirlo (no en un búfer que salga hasta `responseCode`),
+            // así que pedir el flujo es la fase de conexión (DNS, TCP, TLS) y lo que falle ahí no salió.
+            conn.setFixedLengthStreamingMode(bytes.size)
+            val out = conn.outputStream
+            bodyStarted = true
+            out.use { it.write(bytes) }
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
             parse(status, text)
         } catch (e: IOException) {
-            SyncResult.Offline
+            if (isNotSent(e, bodyStarted)) SyncResult.NotSent else SyncResult.Offline
         } finally {
             conn?.disconnect()
         }
