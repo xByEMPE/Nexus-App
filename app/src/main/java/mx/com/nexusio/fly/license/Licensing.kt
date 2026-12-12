@@ -296,15 +296,14 @@ object LicensingProvider {
     }
 
     /**
-     * Red activa con internet y validada por el sistema (minSdk 24: `activeNetwork` y `NET_CAPABILITY_VALIDATED`
-     * existen desde API 23). Una red sin validar (portal cautivo, Wi-Fi del dron) cuenta como sin red.
+     * Red activa con internet (minSdk 24: `activeNetwork` existe desde API 23). No se exige
+     * `NET_CAPABILITY_VALIDATED`: en parques con firewall o enlace satelital Android puede no validar una red que sí
+     * funciona. Si la conexión falla antes de enviar el cuerpo, el envío es NotSent y la marca de reportado se restaura.
      */
     private fun hasInternet(ctx: Context): Boolean = try {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-        caps != null &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     } catch (e: Exception) {
         false
     }
