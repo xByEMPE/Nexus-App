@@ -51,6 +51,11 @@ import mx.com.nexusio.fly.drone.onestop.job.ProjectTurbineStore
 import mx.com.nexusio.fly.drone.onestop.job.WtgmRemoteSource
 import mx.com.nexusio.fly.ui.AppApi
 import mx.com.nexusio.fly.ui.AppApiException
+import mx.com.nexusio.fly.license.LeasePayload
+import mx.com.nexusio.fly.license.LicenseMessages
+import mx.com.nexusio.fly.license.LicensingProvider
+import mx.com.nexusio.fly.license.StartDecision
+import mx.com.nexusio.fly.license.SyncOutcome
 
 // Imports DJI MSDK V5
 import dji.v5.common.error.IDJIError
@@ -79,6 +84,10 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
     private val PREFS_NAME = "Nexus_Inspection_State"
     private val KEY_COMPLETED_BLADES = "completed_blades_set"
     private val PREFS_SAFETY = "Nexus_Safety_Prefs"
+    // Turbina en vuelo con licencia (sobrevive si Android mata la activity durante el vuelo)
+    private val KEY_LIC_PROJECT = "license_flight_project_id"
+    private val KEY_LIC_ASSET = "license_flight_asset_id"
+    private val KEY_LIC_METHOD = "license_flight_method"
 
     // URL Y KEY DE SUPABASE
     private val supabaseUrl = BackendConfig.SUPABASE_URL
@@ -118,6 +127,17 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
     private val jobPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         jobDialog?.onFilePicked(uri)
     }
+
+    // Licencia por proyecto: solo aplica a proyectos de piloto cliente (is_client_pilot). Para los demás la
+    // pantalla funciona como siempre y nunca se llama a license-lease.
+    private lateinit var tvLicenseStatus: TextView
+    private val licensing by lazy { LicensingProvider.get(this) }
+    /** Proyecto seleccionado si es de piloto cliente; null en cualquier otro caso. */
+    private var licenseProjectId: String? = null
+    /** Proyectos cuya última sincronización terminó sin conexión (solo hilo principal). */
+    private val licenseOffline = mutableSetOf<String>()
+    private var licenseSyncRunning = false
+    private var licenseSyncPending: String? = null
 
     private var isRcModeInitialized = false
     private var isDroneConnected = false
@@ -161,6 +181,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                 if (!turbineToMark.isNullOrEmpty() && !currentProjId.isNullOrEmpty()) {
                     marcarTurbinaComoInspeccionadaLocalmente(turbineToMark, currentProjId)
                 }
+                registrarTurbinaCompletadaEnLicencia()
 
                 borrarProgresoInspeccion()
                 selectedTurbineName = null
@@ -185,6 +206,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                     if (!turbineToMark.isNullOrEmpty() && !currentProjId.isNullOrEmpty()) {
                         marcarTurbinaComoInspeccionadaLocalmente(turbineToMark, currentProjId)
                     }
+                    registrarTurbinaCompletadaEnLicencia()
 
                     borrarProgresoInspeccion()
                     selectedTurbineName = null
@@ -257,6 +279,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         spinnerProject = findViewById(R.id.spinner_project)
         tvProjectClient = findViewById(R.id.tv_project_client)
         tvProjectFarm = findViewById(R.id.tv_project_farm)
+        tvLicenseStatus = findViewById(R.id.tv_license_status)
         lvPendingTurbines = findViewById(R.id.lv_pending_turbines)
         btnSyncTurbines = findViewById(R.id.btn_sync_turbines)
 
@@ -335,6 +358,10 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         if (SessionManager.email(this).isNotEmpty() && projectsList.isEmpty()) {
             descargarProyectos()
         }
+        licenseProjectId?.let { pid ->
+            actualizarEstadoLicencia()
+            sincronizarLicencia(pid)
+        }
     }
 
     // ==========================================
@@ -406,6 +433,8 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                         lvPendingTurbines.adapter = null
                         tvProjectClient.text = "Cliente: -"
                         tvProjectFarm.text = "Parque: -"
+                        licenseProjectId = null
+                        actualizarEstadoLicencia()
                         return@withContext
                     }
 
@@ -431,6 +460,11 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
 
                             tvProjectClient.text = "Cliente: ${textoDe(project, "client") ?: "No definido"}"
                             tvProjectFarm.text = "Parque: ${textoDe(project, "wind_farm") ?: "No definido"}"
+
+                            // Licencia solo en proyectos de piloto cliente; en los demás se oculta y no se sincroniza.
+                            licenseProjectId = if (AppApi.isClientPilot(project)) selectedProjectId else null
+                            actualizarEstadoLicencia()
+                            licenseProjectId?.let { sincronizarLicencia(it) }
 
                             descargarTurbinasDelProyecto(project)
                             actualizarVisibilidadRotorYValidar()
@@ -760,6 +794,34 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
 
                 val isOneStop = findViewById<RadioButton>(R.id.rb_single_stop).isChecked
 
+                // Licencia (solo piloto cliente): la turbina debe existir en el proyecto y poder empezarse con este control.
+                val licPid = licenseProjectId
+                val licMethod = if (isOneStop) LeasePayload.METHOD_ONE_STOP else LeasePayload.METHOD_THREE_STOP
+                var licAssetId: String? = null
+                if (licPid != null) {
+                    val assetId = LicenseMessages.assetIdFor(prefsSafety.getString("cache_master_turbines_$licPid", "[]"), turbineName)
+                    if (assetId == null) {
+                        mostrarAvisoLicencia(LicenseMessages.TURBINE_NOT_FOUND)
+                        return@setPositiveButton
+                    }
+                    val decision = licensing.checkStart(licPid, assetId, licMethod)
+                    if (decision is StartDecision.Denied) {
+                        mostrarAvisoLicencia(LicenseMessages.deny(decision.reason))
+                        return@setPositiveButton
+                    }
+                    licAssetId = assetId
+                }
+                prefsSafety.edit().apply {
+                    if (licPid != null && licAssetId != null) {
+                        putString(KEY_LIC_PROJECT, licPid)
+                        putString(KEY_LIC_ASSET, licAssetId)
+                        putString(KEY_LIC_METHOD, licMethod)
+                    } else {
+                        remove(KEY_LIC_PROJECT); remove(KEY_LIC_ASSET); remove(KEY_LIC_METHOD)
+                    }
+                    apply()
+                }
+
                 val targetIntent = if (isOneStop) {
                     val rotorView = findViewById<RotorOrientationView>(R.id.rotor_orientation_view)
                     val bladeMap = rotorView?.getBladeMap() ?: mapOf("12H" to "A", "4H" to "B", "8H" to "C")
@@ -773,6 +835,10 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                         putExtra("BLADE_12H", bladeMap["12H"])
                         putExtra("BLADE_4H", bladeMap["4H"])
                         putExtra("BLADE_8H", bladeMap["8H"])
+                        if (licAssetId != null) {
+                            putExtra("ASSET_ID", licAssetId)
+                            putExtra("METHOD", licMethod)
+                        }
                     }
                 } else {
                     Intent(this, FlightActivity::class.java).apply {
@@ -783,12 +849,82 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                         putExtra("TURBINE_NAME", turbineName)
                         putExtra("SKY_CONDITION", skyVal)
                         putExtra("WIND_SPEED_STR", windValStr)
+                        if (licAssetId != null) {
+                            putExtra("ASSET_ID", licAssetId)
+                            putExtra("METHOD", licMethod)
+                            putExtra("PROJECT_ID", licPid)
+                        }
                     }
                 }
                 flightLauncher.launch(targetIntent)
             }
             .setNegativeButton("CANCELAR", null)
             .show()
+    }
+
+    // ==========================================
+    // LICENCIA POR PROYECTO (solo piloto cliente)
+    // ==========================================
+    private fun mostrarAvisoLicencia(mensaje: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Licencia")
+            .setMessage(mensaje)
+            .setPositiveButton("ENTENDIDO", null)
+            .show()
+    }
+
+    /**
+     * Línea de estado y métodos permitidos del proyecto seleccionado. Sin proyecto de piloto cliente: se oculta la
+     * línea y los dos métodos quedan habilitados, como antes de la licencia. Hilo principal.
+     */
+    private fun actualizarEstadoLicencia() {
+        val rbThreeStop = findViewById<RadioButton>(R.id.rb_three_stop)
+        val rbSingleStop = findViewById<RadioButton>(R.id.rb_single_stop)
+        val pid = licenseProjectId
+        if (pid == null) {
+            tvLicenseStatus.visibility = View.GONE
+            rbThreeStop.isEnabled = true
+            rbSingleStop.isEnabled = true
+            return
+        }
+        val view = licensing.status(pid)
+        tvLicenseStatus.text = LicenseMessages.statusLine(view, offline = pid in licenseOffline)
+        tvLicenseStatus.visibility = View.VISIBLE
+
+        val allowed = LicenseMessages.allowedMethods(view?.packageCode)
+        val threeOk = LeasePayload.METHOD_THREE_STOP in allowed
+        val oneOk = LeasePayload.METHOD_ONE_STOP in allowed
+        rbThreeStop.isEnabled = threeOk
+        rbSingleStop.isEnabled = oneOk
+        if (threeOk && !oneOk && !rbThreeStop.isChecked) rbThreeStop.isChecked = true
+        else if (oneOk && !threeOk && !rbSingleStop.isChecked) rbSingleStop.isChecked = true
+    }
+
+    /** `Licensing.sync` es bloqueante: va en IO. Sin sincronizaciones encimadas: si hay una en curso, se encola. */
+    private fun sincronizarLicencia(projectId: String) {
+        if (licenseSyncRunning) { licenseSyncPending = projectId; return }
+        licenseSyncRunning = true
+        CoroutineScope(Dispatchers.IO).launch {
+            val outcome = try { licensing.sync(projectId) } catch (e: Exception) { SyncOutcome.FAILED }
+            withContext(Dispatchers.Main) {
+                licenseSyncRunning = false
+                if (outcome == SyncOutcome.OFFLINE) licenseOffline.add(projectId) else licenseOffline.remove(projectId)
+                if (!isDestroyed) actualizarEstadoLicencia()
+                licenseSyncPending?.let { next -> licenseSyncPending = null; sincronizarLicencia(next) }
+            }
+        }
+    }
+
+    /** Turbina terminada al 100 %: si el vuelo fue con licencia, se registra el `completed` y se sincroniza. */
+    private fun registrarTurbinaCompletadaEnLicencia() {
+        val pid = prefsSafety.getString(KEY_LIC_PROJECT, null)
+        val assetId = prefsSafety.getString(KEY_LIC_ASSET, null)
+        val method = prefsSafety.getString(KEY_LIC_METHOD, null)
+        prefsSafety.edit().remove(KEY_LIC_PROJECT).remove(KEY_LIC_ASSET).remove(KEY_LIC_METHOD).apply()
+        if (pid == null || assetId == null || method == null) return
+        licensing.onTurbineCompleted(pid, assetId, method)
+        actualizarEstadoLicencia()
+        if (isNetworkAvailable()) sincronizarLicencia(pid)
     }
 
     // ==========================================
