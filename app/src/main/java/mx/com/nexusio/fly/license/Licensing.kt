@@ -113,6 +113,15 @@ class Licensing(
                         return SyncOutcome.REFUSED
                     }
                     is SyncResult.Failed -> {
+                        if (result.code == LEASE_NOT_FOUND) {
+                            // El servidor ya no conoce el lote reportado para esta instalación: esos eventos
+                            // nunca se podrán acusar y trabarían la bitácora para siempre. Se descartan junto
+                            // con el lote; la siguiente sincronización pide uno nuevo.
+                            ledger.acknowledgeRefused(sent)
+                            refusals[projectId] = result.code
+                            persist()
+                            return SyncOutcome.FAILED
+                        }
                         if (result.code !in LICENSE_GONE) return SyncOutcome.FAILED
                         ledger.clearLease()
                         refusals[projectId] = result.code
@@ -218,6 +227,7 @@ class Licensing(
         const val K_INSTALL = "install_id"
         const val K_LEDGERS = "ledgers"
         const val K_REFUSALS = "refusals"
+        const val LEASE_NOT_FOUND = "lease_not_found"
 
         /** Errores que significan que ya no hay licencia utilizable: se descarta el lote (la bitácora se conserva). */
         val LICENSE_GONE = setOf("license_missing", "license_inactive", "controller_revoked", "forbidden_project")

@@ -7,7 +7,10 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -55,11 +58,11 @@ class KeystoreLicenseStorage(ctx: Context) : LicenseStorage {
     }
 
     override fun save(state: JSONObject) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, existingKey() ?: createKey())
-        val iv = cipher.iv
-        if (iv == null || iv.size != IV_BYTES) throw IOException("IV inesperado")
-        val sealed = cipher.doFinal(state.toString().toByteArray(Charsets.UTF_8))
+        val plain = state.toString().toByteArray(Charsets.UTF_8)
+        // Una llave que existe pero ya no sirve (respaldo restaurado, actualización del SO) haría fallar cada
+        // guardado para siempre: se borra, se crea otra y se reintenta una vez. El archivo viejo ya no se podía
+        // leer con esa llave, y este guardado lo reemplaza con el estado completo en memoria.
+        val (iv, sealed) = KeyRecovery.retryOnce(resetKey = ::deleteKey) { encrypt(plain) }
         FileOutputStream(tmp).use { out ->
             out.write(iv)
             out.write(sealed)
@@ -72,10 +75,20 @@ class KeystoreLicenseStorage(ctx: Context) : LicenseStorage {
         }
     }
 
-    private fun existingKey(): SecretKey? {
-        val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        return ks.getKey(KEY_ALIAS, null) as? SecretKey
+    /** IV y cifrado. */
+    private fun encrypt(plain: ByteArray): Pair<ByteArray, ByteArray> {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, existingKey() ?: createKey())
+        val iv = cipher.iv
+        if (iv == null || iv.size != IV_BYTES) throw IOException("IV inesperado")
+        return iv to cipher.doFinal(plain)
     }
+
+    private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+
+    private fun existingKey(): SecretKey? = keyStore().getKey(KEY_ALIAS, null) as? SecretKey
+
+    private fun deleteKey() = keyStore().deleteEntry(KEY_ALIAS)
 
     private fun createKey(): SecretKey {
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
@@ -97,4 +110,27 @@ class KeystoreLicenseStorage(ctx: Context) : LicenseStorage {
         const val IV_BYTES = 12
         const val TAG_BITS = 128
     }
+}
+
+/** Decisión de recuperación de la llave, separada del Keystore para poder probarla en la JVM. */
+internal object KeyRecovery {
+
+    /**
+     * Error de la llave (no de E/S): `InvalidKeyException` (incluye `KeyPermanentlyInvalidatedException`),
+     * `KeyStoreException` o `UnrecoverableKeyException`, directo o como causa.
+     */
+    fun isKeyError(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(MAX_CAUSES).any {
+        it is InvalidKeyException || it is KeyStoreException || it is UnrecoverableKeyException
+    }
+
+    /** Corre [block]; si falla por la llave, llama a [resetKey] y lo corre una sola vez más. Otro error se relanza. */
+    fun <T> retryOnce(resetKey: () -> Unit, block: () -> T): T = try {
+        block()
+    } catch (e: Exception) {
+        if (!isKeyError(e)) throw e
+        resetKey()
+        block()
+    }
+
+    private const val MAX_CAUSES = 8
 }

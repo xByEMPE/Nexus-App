@@ -242,6 +242,30 @@ class LicensingSyncTest {
     }
 
     @Test
+    fun sync_leaseNotFound_dropsSentEventsAndLease_nextSyncRecovers() {
+        val lic = licensing()
+        lic.sync(project)
+        lic.onMissionStart(project, t(1), "one_stop")
+
+        server.queued += { SyncResult.Failed("lease_not_found", 409) }
+        assertEquals(SyncOutcome.FAILED, lic.sync(project))
+        assertEquals(2, server.bodies.size)
+
+        val saved = savedLedger()
+        assertTrue(saved.events().isEmpty())
+        assertNull(saved.lease())
+        assertEquals("lease_not_found", lic.status(project)!!.lastRefusal)
+
+        // La siguiente sincronización pide un lote nuevo, sin reporte, y vuelve a operar.
+        assertEquals(SyncOutcome.SYNCED, lic.sync(project))
+        assertEquals(3, server.bodies.size)
+        assertFalse(server.bodies.last().has("report"))
+        assertEquals(leaseId(2), savedLedger().lease()!!.leaseId)
+        assertNull(lic.status(project)!!.lastRefusal)
+        assertEquals(StartDecision.Allowed, lic.checkStart(project, t(2), "one_stop"))
+    }
+
+    @Test
     fun sync_adoptRejected_isFailedAndKeepsJournal() {
         val lic = licensing()
         lic.sync(project)
