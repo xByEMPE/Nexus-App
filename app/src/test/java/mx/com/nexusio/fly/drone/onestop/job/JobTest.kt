@@ -102,7 +102,7 @@ class JobTest {
 
     @Test fun catalogMatchesValuesJson() {
         val c = catalog()
-        assertEquals(9, c.drones.size)
+        assertEquals(10, c.drones.size)
         assertEquals(103, c.find("Matrice_400")!!.droneEnum)
         assertEquals(setOf("Zenmuse_P1", "Zenmuse_H30", "Zenmuse_H30T"), c.find("Matrice_400")!!.payloads.keys)
         assertTrue(c.find("Matrice_4E")!!.hasSinglePayload)
@@ -117,6 +117,7 @@ class JobTest {
         val cases = mapOf(
             "M4E" to Triple(99, 0, 88), "M4T" to Triple(99, 1, 89), "M3E" to Triple(77, 0, 66),
             "M3T" to Triple(77, 1, 67), "M30" to Triple(67, 0, 52), "M30T" to Triple(67, 1, 53),
+            "M5T" to Triple(139, 0, 128),
         )
         for ((camera, expected) in cases) {
             val d = c.detect("ANY", camera) as DroneDetection.Recognized
@@ -155,6 +156,7 @@ class JobTest {
         assertEquals(listOf("wide_camera"), c.lensesFor(c.find("Mavic_3E")!!, null).map { it.name })
         assertEquals(listOf("wide_camera"), c.lensesFor(c.find("Matrice_400")!!, "Zenmuse_H30T").map { it.name })
         assertEquals(listOf("wide_camera"), c.lensesFor(c.find("Mavic_3T")!!, null).map { it.name })
+        assertEquals(listOf("wide_camera"), c.lensesFor(c.find("Matrice_5T")!!, null).map { it.name })
         assertEquals(3, c.lensesFor(c.find("Matrice_350_RTK")!!, "Zenmuse_P1").size) // lentes fijas del P1
     }
 

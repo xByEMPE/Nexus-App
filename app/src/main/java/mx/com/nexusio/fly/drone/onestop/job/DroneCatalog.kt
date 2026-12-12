@@ -132,6 +132,7 @@ class DroneCatalog(
             "M4E" to "Matrice_4E", "M4T" to "Matrice_4T",
             "M3E" to "Mavic_3E", "M3T" to "Mavic_3T",
             "M30" to "Matrice_M30", "M30T" to "Matrice_M30T",
+            "M5T" to "Matrice_5T",
         )
         // Plataformas con cámara intercambiable: la plataforma sale del ProductType.
         private val PLATFORM_BY_PRODUCT = mapOf(

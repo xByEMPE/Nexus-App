@@ -152,6 +152,18 @@
         "zoom_camera_base": 65.0,
         "thermal_camera": 61.0
       }
+    },
+    "Matrice_5T": {
+      "wpml:droneEnumValue": 139,
+      "wpml:droneSubEnumValue": 0,
+      "wpml:payloadPositionIndex": 0,
+      "wpml:payloadEnumValue": 128,
+      "cameraFov": {
+        "wide_camera": 85.7,
+        "medium_tele_camera": 35.0,
+        "tele_camera": 9.7,
+        "thermal_camera": 45.0
+      }
     }
   }
 }
