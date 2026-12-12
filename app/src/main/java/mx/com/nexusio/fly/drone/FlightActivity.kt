@@ -20,6 +20,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import mx.com.nexusio.fly.R
+import mx.com.nexusio.fly.license.LicenseMessages
+import mx.com.nexusio.fly.license.LicensingProvider
+import mx.com.nexusio.fly.license.StartDecision
 
 // Imports FPV y Video
 import dji.v5.ux.core.widget.fpv.FPVWidget
@@ -417,6 +420,23 @@ class FlightActivity : AppCompatActivity() {
                             .setCancelable(false)
                             .show()
                         return@setOnClickListener
+                    }
+
+                    // Licencia por proyecto: solo para pilotos de cliente (el intent trae ASSET_ID). Idempotente por turbina.
+                    val licAsset = intent.getStringExtra("ASSET_ID")
+                    val licMethod = intent.getStringExtra("METHOD")
+                    val licProject = intent.getStringExtra("PROJECT_ID")
+                    if (!licAsset.isNullOrBlank() && !licMethod.isNullOrBlank() && !licProject.isNullOrBlank()) {
+                        val decision = LicensingProvider.get(this).onMissionStart(licProject, licAsset, licMethod)
+                        if (decision is StartDecision.Denied) {
+                            AlertDialog.Builder(this)
+                                .setTitle("Licencia")
+                                .setMessage(LicenseMessages.deny(decision.reason))
+                                .setPositiveButton("ENTENDIDO", null)
+                                .setCancelable(false)
+                                .show()
+                            return@setOnClickListener
+                        }
                     }
 
                     layoutBrightness.visibility = View.GONE

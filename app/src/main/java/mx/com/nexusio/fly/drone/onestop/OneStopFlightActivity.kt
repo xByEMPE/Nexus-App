@@ -27,6 +27,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import mx.com.nexusio.fly.BuildConfig
 import mx.com.nexusio.fly.R
+import mx.com.nexusio.fly.license.LicenseMessages
+import mx.com.nexusio.fly.license.LicensingProvider
+import mx.com.nexusio.fly.license.StartDecision
 import mx.com.nexusio.fly.drone.onestop.flightcore.CaptureInfo
 import mx.com.nexusio.fly.drone.onestop.flightcore.PhotoRecord
 import mx.com.nexusio.fly.drone.onestop.flightcore.PlannedPhoto
@@ -909,6 +912,19 @@ class OneStopFlightActivity : AppCompatActivity() {
             tvInfo.text = rthProblem ?: getString(R.string.onestop_rth_no_home)
             tvInfo.visibility = View.VISIBLE
             return
+        }
+
+        // Licencia por proyecto: solo para pilotos de cliente (el intent trae ASSET_ID). Antes de tocar el estado.
+        val licAsset = intent.getStringExtra("ASSET_ID")
+        val licMethod = intent.getStringExtra("METHOD")
+        val licProject = projectId
+        if (!licAsset.isNullOrBlank() && !licMethod.isNullOrBlank() && !licProject.isNullOrBlank()) {
+            val decision = LicensingProvider.get(this).onMissionStart(licProject, licAsset, licMethod)
+            if (decision is StartDecision.Denied) {
+                tvInfo.text = LicenseMessages.deny(decision.reason)
+                tvInfo.visibility = View.VISIBLE
+                return
+            }
         }
 
         layoutBrightness.visibility = View.GONE
