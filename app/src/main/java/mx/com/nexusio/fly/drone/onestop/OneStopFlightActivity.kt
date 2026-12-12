@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.constraintlayout.widget.ConstraintLayout
+import mx.com.nexusio.fly.drone.FlightLogRecorder
 import mx.com.nexusio.fly.drone.onestop.flightcore.WindTurbine
 import mx.com.nexusio.fly.drone.onestop.planview.PlanScene
 import mx.com.nexusio.fly.drone.onestop.planview.PlanView3D
@@ -216,6 +217,9 @@ class OneStopFlightActivity : AppCompatActivity() {
         }
     }
 
+    // Tiempo de vuelo automático (despegue->aterrizaje) a la cola que sube al servidor.
+    private val flightLog by lazy { FlightLogRecorder(this, intent.getStringExtra("PROJECT_ID"), intent.getStringExtra("ASSET_ID")) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -238,6 +242,7 @@ class OneStopFlightActivity : AppCompatActivity() {
             finish(); return
         }
         hubHeightM = hub
+        flightLog.start()
         turbineJob = turbineStore.loadJob(projectId)
 
         // Dron y cámara del enlace actual (el simulador DJI puede no reportarlos)
@@ -1434,6 +1439,7 @@ class OneStopFlightActivity : AppCompatActivity() {
         photoHandler.removeCallbacksAndMessages(null)
         WaypointMissionManager.getInstance().removeWaypointMissionExecuteStateListener(missionStateListener)
         KeyManager.getInstance().cancelListen(this)
+        flightLog.stop()
         // Si se cierra con el dron retenido tras un paro, se le devuelve el control al mando.
         if (emergencyStop.state == EmergencyStopController.State.HOLDING) {
             CoroutineScope(SupervisorJob() + Dispatchers.Main).launch { runCatching { emergencyPort.releaseHold() } }

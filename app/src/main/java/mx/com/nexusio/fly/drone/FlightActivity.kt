@@ -66,6 +66,9 @@ import dji.v5.common.error.IDJIError
 
 class FlightActivity : AppCompatActivity() {
 
+    // Tiempo de vuelo automático (despegue->aterrizaje) a la cola que sube al servidor.
+    private val flightLog by lazy { FlightLogRecorder(this, intent.getStringExtra("PROJECT_ID"), intent.getStringExtra("ASSET_ID")) }
+
     // ==========================================
     // CONSTANTES ÓPTICAS Y VELOCIDAD REDUCIDA
     // ==========================================
@@ -169,6 +172,7 @@ class FlightActivity : AppCompatActivity() {
         bladeLetter = selectedBladeId.replace("Pala ", "").trim()
 
         inicializarComponentesUI()
+        flightLog.start()
 
         if (isThreeStop) {
             configurarBotonPrincipal()
@@ -871,5 +875,6 @@ class FlightActivity : AppCompatActivity() {
         flightModeDialog?.dismiss()
         PerceptionManager.getInstance().removeObstacleDataListener(obstacleDataListener)
         KeyManager.getInstance().cancelListen(this)
+        flightLog.stop()
     }
 }

@@ -64,7 +64,7 @@ class PilotConfigActivity : AppCompatActivity() {
 
     // VARIABLES
     private var loggedPilotHours: Double = 0.0
-    private var pendingFlightHours: Double = 0.0
+    private lateinit var flightQueue: FlightLogQueue
 
     override fun onCreate(savedInstanceState: Bundle?) {
         NexusThemeMode.apply(this)
@@ -73,6 +73,9 @@ class PilotConfigActivity : AppCompatActivity() {
         supportActionBar?.hide()
 
         prefsSafety = getSharedPreferences(PREFS_SAFETY, MODE_PRIVATE)
+        flightQueue = FlightLog.queue(this)
+        // Migración única de las horas manuales viejas (pref pending_flight_hours) a la cola, antes de pintar el perfil.
+        FlightLogUploader.migrateLegacyHours(this)
 
         findViewById<Button>(R.id.btn_back_to_main).setOnClickListener { finish() }
 
@@ -114,11 +117,12 @@ class PilotConfigActivity : AppCompatActivity() {
             val name = prefsSafety.getString("pilot_name", "Piloto") ?: "Piloto"
             val license = prefsSafety.getString("pilot_license", "No registrada") ?: "No registrada"
             loggedPilotHours = prefsSafety.getFloat("pilot_hours", 0f).toDouble()
-            pendingFlightHours = prefsSafety.getFloat("pending_flight_hours", 0f).toDouble()
 
             uiMostrarPerfilPiloto(name, license)
 
             if (SessionManager.hasSession(this) && isNetworkAvailable()) {
+                // Primero se sube la cola (horas propias pendientes) y luego se baja el perfil con el total del servidor.
+                FlightLogUploader.upload(this) { runOnUiThread { descargarPerfilPiloto() } }
                 descargarPerfilPiloto()
             }
         } else {
@@ -239,13 +243,17 @@ class PilotConfigActivity : AppCompatActivity() {
             val hoursToAdd = etAddFlightHours.text.toString().toDoubleOrNull()
             if (hoursToAdd == null || hoursToAdd <= 0.0) return@setOnClickListener
 
-            pendingFlightHours += hoursToAdd
-            prefsSafety.edit().putFloat("pending_flight_hours", pendingFlightHours.toFloat()).apply()
-            // TODO(Task 7): enviar horas manuales a FlightLogQueue (source = 'manual')
+            val seconds = Math.round(hoursToAdd * 3600).toInt()
+            val id = if (seconds >= 1) flightQueue.add(seconds, FlightLog.iso(System.currentTimeMillis()), "manual", null, null, null) else ""
+            if (id.isEmpty()) {
+                mostrarToast("Captura una cantidad de horas válida.")
+                return@setOnClickListener
+            }
 
             etAddFlightHours.setText("")
             actualizarUIHoras()
-            mostrarToast("Horas guardadas localmente. Se sincronizarán con internet.")
+            mostrarToast("Horas guardadas. Se enviarán al servidor cuando haya conexión.")
+            if (isNetworkAvailable()) FlightLogUploader.upload(this) { runOnUiThread { descargarPerfilPiloto() } }
         }
     }
 
@@ -257,6 +265,7 @@ class PilotConfigActivity : AppCompatActivity() {
     }
 
     private fun actualizarUIHoras() {
+        val pendingFlightHours = flightQueue.pendingSeconds() / 3600.0
         val horasFormat = "%.1f".format(Locale.US, loggedPilotHours + pendingFlightHours)
 
         tvCurrentFlightHours.text = horasFormat

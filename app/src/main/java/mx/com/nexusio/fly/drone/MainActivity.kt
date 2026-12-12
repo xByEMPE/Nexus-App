@@ -362,6 +362,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
             actualizarEstadoLicencia()
             sincronizarLicencia(pid)
         }
+        FlightLogUploader.upload(this)
     }
 
     // ==========================================
