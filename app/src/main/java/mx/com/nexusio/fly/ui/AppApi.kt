@@ -33,6 +33,20 @@ object AppApi {
     fun logFlight(url: String, anonKey: String, token: String, entries: JSONArray): JSONObject =
         JSONObject(rpc(url, anonKey, token, "app_log_flight", JSONObject().put("p_entries", entries)))
 
+    /**
+     * Avisa al servidor que esta cuenta usa la app (versión y dispositivo), para la página «Personal» del cliente.
+     * Un servidor sin `app_report_presence` responde 404 ([AppApiException]).
+     */
+    fun reportPresence(url: String, anonKey: String, token: String, versionCode: Int, versionName: String, device: String) {
+        rpc(url, anonKey, token, "app_report_presence", presenceBody(versionCode, versionName, device))
+    }
+
+    /** El servidor rechaza nombres de versión de más de 40 caracteres y dispositivos de más de 80: se recortan antes. */
+    fun presenceBody(versionCode: Int, versionName: String, device: String): JSONObject = JSONObject()
+        .put("p_version_code", versionCode)
+        .put("p_version_name", versionName.take(40))
+        .put("p_device_model", device.take(80))
+
     /** Un caché viejo sin el campo da `false`. */
     fun isClientPilot(project: JSONObject): Boolean = project.optBoolean("is_client_pilot", false)
 

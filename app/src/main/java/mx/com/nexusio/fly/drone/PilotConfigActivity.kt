@@ -20,6 +20,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import mx.com.nexusio.fly.R
 import mx.com.nexusio.fly.ui.AppApi
+import mx.com.nexusio.fly.ui.PresenceReporter
 import mx.com.nexusio.fly.ui.SessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -168,6 +169,7 @@ class PilotConfigActivity : AppCompatActivity() {
                     val jsonResponse = JSONObject(response)
                     // Guardamos la sesión en el control DJI (con refresh token para renovarla sin volver a pedir contraseña)
                     SessionManager.saveSession(this@PilotConfigActivity, jsonResponse, email)
+                    PresenceReporter.report(this@PilotConfigActivity)
 
                     withContext(Dispatchers.Main) {
                         btnPilotLogin.isEnabled = true

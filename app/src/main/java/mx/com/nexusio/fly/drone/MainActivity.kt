@@ -31,6 +31,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import mx.com.nexusio.fly.BuildConfig
 import mx.com.nexusio.fly.R
+import mx.com.nexusio.fly.ui.PresenceReporter
 import mx.com.nexusio.fly.ui.SessionManager
 import mx.com.nexusio.fly.ui.LoginDialog
 import mx.com.nexusio.fly.ui.UpdateManager
@@ -375,6 +376,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         }
         licenseProjectId?.let { sincronizarLicenciaSiHayRed(it) }
         FlightLogUploader.upload(this)
+        PresenceReporter.report(this)
     }
 
     // ==========================================

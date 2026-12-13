@@ -63,4 +63,15 @@ class AppApiTest {
         assertTrue(AppApi.cacheHasRoleInfo(org.json.JSONArray("""[{"id":"p1","is_client_pilot":false},{"id":"p2","is_client_pilot":true}]""")))
         assertTrue(AppApi.cacheHasRoleInfo(org.json.JSONArray("[]")))
     }
+
+    @Test fun `presenceBody recorta versión a 40 y dispositivo a 80`() {
+        val body = AppApi.presenceBody(5, "4.1", "Google Pixel 7")
+        assertEquals(5, body.getInt("p_version_code"))
+        assertEquals("4.1", body.getString("p_version_name"))
+        assertEquals("Google Pixel 7", body.getString("p_device_model"))
+
+        val long = AppApi.presenceBody(5, "v".repeat(50), "d".repeat(100))
+        assertEquals(40, long.getString("p_version_name").length)
+        assertEquals(80, long.getString("p_device_model").length)
+    }
 }

@@ -19,8 +19,8 @@ android {
         applicationId "mx.com.nexusio.fly"
         minSdk 24
         targetSdk 30
-        versionCode 4
-        versionName '4.0'
+        versionCode 5
+        versionName '4.1'
 
         multiDexEnabled true
 
