@@ -55,4 +55,24 @@ class RemoteWtgmTest {
         assertNull(rows[0].createdAt)
         assertEquals("", rows[0].createdDay)
     }
+
+    private fun row(id: String, model: String = "G80", tower: Double? = 78.0, farm: String = "Bii Stinu") =
+        RemoteWtgm(id, farm, "Siemens Gamesa", model, tower, 80.0, 40.0, "2026-10-25T17:18:33+00:00")
+
+    @Test fun `60 renglones iguales dan un grupo con 60`() {
+        val groups = RemoteWtgmParser.grouped((1..60).map { row("t$it") })
+        assertEquals(1, groups.size)
+        assertEquals(60, groups[0].second)
+        assertEquals("t1", groups[0].first.id)
+    }
+
+    @Test fun `dos modelos dan dos grupos en el orden de la lista`() {
+        val groups = RemoteWtgmParser.grouped(listOf(row("a"), row("b", model = "G114"), row("c")))
+        assertEquals(listOf("a" to 2, "b" to 1), groups.map { it.first.id to it.second })
+    }
+
+    @Test fun `mismo modelo con distinta altura de buje dan dos grupos`() {
+        val groups = RemoteWtgmParser.grouped(listOf(row("a", tower = 78.0), row("b", tower = 90.0)))
+        assertEquals(2, groups.size)
+    }
 }

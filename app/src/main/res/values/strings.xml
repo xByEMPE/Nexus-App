@@ -157,6 +157,7 @@
     <string name="onestop_remote_empty">No hay jobs disponibles para tu usuario en la base de datos</string>
     <string name="onestop_remote_list_title">Jobs en la base de datos</string>
     <string name="onestop_remote_item_fmt">%1$s%2$s\n%3$s</string>
+    <string name="onestop_remote_item_count">%1$d máquinas</string>
     <string name="onestop_remote_item_specs">Torre %1$s · Rotor %2$s · Pala %3$s</string>
     <string name="onestop_remote_item_none">sin dato</string>
     <string name="onestop_remote_confirm_title">¿Es este el job correcto?</string>
