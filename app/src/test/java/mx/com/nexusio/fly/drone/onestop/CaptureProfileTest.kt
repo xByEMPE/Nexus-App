@@ -62,13 +62,14 @@ class CaptureProfileTest {
 
     @Test
     fun settingsAreAppliedInTheOriginalOrder() {
-        // M4E: se mide viendo el gran angular; la tele y su zoom llegan al terminar las 5 medidas.
+        // M4E: se mide viendo el gran angular; la tele, su zoom y la foto grande (ajuste de la lente zoom, que
+        // puede mover el vídeo a ella) llegan con el plan ya cargado.
         assertEquals(
-            listOf(CameraSetting.VideoSource(zoom = false), CameraSetting.LargePhoto),
+            listOf(CameraSetting.VideoSource(zoom = false)),
             CameraSetup.preparation(CaptureProfile.MATRICE_4E),
         )
         assertEquals(
-            listOf(CameraSetting.VideoSource(zoom = true), CameraSetting.ZoomRatio(3.0)),
+            listOf(CameraSetting.VideoSource(zoom = true), CameraSetting.ZoomRatio(3.0), CameraSetting.LargePhoto),
             CameraSetup.inspectionLens(CaptureProfile.MATRICE_4E),
         )
         assertEquals(listOf(CameraSetting.VideoSource(zoom = false)), CameraSetup.measurementLens(CaptureProfile.MATRICE_4E))
