@@ -20,6 +20,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
@@ -51,6 +52,7 @@ import mx.com.nexusio.fly.drone.onestop.job.ProjectTurbineStore
 import mx.com.nexusio.fly.drone.onestop.job.WtgmRemoteSource
 import mx.com.nexusio.fly.ui.AppApi
 import mx.com.nexusio.fly.ui.AppApiException
+import mx.com.nexusio.fly.license.DenyReason
 import mx.com.nexusio.fly.license.LeasePayload
 import mx.com.nexusio.fly.license.LicenseMessages
 import mx.com.nexusio.fly.license.LicensingProvider
@@ -138,6 +140,10 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
     private val licensing by lazy { LicensingProvider.get(this) }
     /** Proyecto seleccionado si es de piloto cliente; null en cualquier otro caso. */
     private var licenseProjectId: String? = null
+    /** `license.package` del proyecto de piloto cliente según la lista de proyectos; limita el modo aunque no haya lote. */
+    private var licenseProjectPackage: String? = null
+    /** Paquete que limita el modo ahora mismo (lote o, sin él, el del proyecto); lo fija `actualizarEstadoLicencia`. */
+    private var modePackage: String? = null
     /** Proyectos cuya última sincronización terminó sin conexión (solo hilo principal). */
     private val licenseOffline = mutableSetOf<String>()
     /** Proyectos cuya última sincronización terminó en FAILED (solo hilo principal). */
@@ -444,6 +450,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                         tvProjectClient.text = "Cliente: -"
                         tvProjectFarm.text = "Parque: -"
                         licenseProjectId = null
+                        licenseProjectPackage = null
                         actualizarEstadoLicencia()
                         return@withContext
                     }
@@ -473,6 +480,8 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
 
                             // Licencia solo en proyectos de piloto cliente; en los demás se oculta y no se sincroniza.
                             licenseProjectId = if (AppApi.isClientPilot(project)) selectedProjectId else null
+                            // El paquete del proyecto limita el modo desde que llega la lista, sin esperar el lote.
+                            licenseProjectPackage = if (licenseProjectId != null) AppApi.licensePackage(project) else null
                             actualizarEstadoLicencia()
                             licenseProjectId?.let { sincronizarLicenciaSiHayRed(it) }
 
@@ -907,6 +916,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         val pid = licenseProjectId
         if (pid == null) {
             tvLicenseStatus.visibility = View.GONE
+            modePackage = null
             rbThreeStop.isEnabled = true
             rbSingleStop.isEnabled = true
             return
@@ -915,13 +925,52 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         tvLicenseStatus.text = LicenseMessages.statusLine(view, offline = pid in licenseOffline, failed = pid in licenseFailed)
         tvLicenseStatus.visibility = View.VISIBLE
 
-        val allowed = LicenseMessages.allowedMethods(view?.packageCode)
+        // Manda el paquete del lote; sin lote (teléfono sin control), el que trae la lista de proyectos.
+        modePackage = LicenseMessages.effectivePackage(view?.packageCode, licenseProjectPackage)
+        val allowed = LicenseMessages.allowedMethods(modePackage)
         val threeOk = LeasePayload.METHOD_THREE_STOP in allowed
         val oneOk = LeasePayload.METHOD_ONE_STOP in allowed
         rbThreeStop.isEnabled = threeOk
         rbSingleStop.isEnabled = oneOk
         if (threeOk && !oneOk && !rbThreeStop.isChecked) rbThreeStop.isChecked = true
         else if (oneOk && !threeOk && !rbSingleStop.isChecked) rbSingleStop.isChecked = true
+    }
+
+    /**
+     * Tocar un modo deshabilitado por el paquete muestra por qué. Un `RadioButton` deshabilitado no recibe clic ni
+     * llama a su `OnTouchListener` (View lo omite si no está habilitado), así que se mira aquí, antes de repartir el
+     * toque, sin consumirlo.
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> modoTocado = modoDeshabilitadoBajo(ev)
+            MotionEvent.ACTION_UP -> {
+                val pkg = modePackage
+                // Solo un toque que empieza y termina en el mismo modo (no un arrastre de la pantalla).
+                if (pkg != null && modoTocado != null && modoTocado == modoDeshabilitadoBajo(ev)) {
+                    mostrarAvisoLicencia(
+                        LicenseMessages.unavailableModeMessage(pkg) ?: LicenseMessages.deny(DenyReason.METHOD_NOT_IN_PACKAGE)
+                    )
+                }
+                modoTocado = null
+            }
+            MotionEvent.ACTION_CANCEL -> modoTocado = null
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** Modo deshabilitado tocado al empezar el gesto actual (solo hilo principal). */
+    private var modoTocado: RadioButton? = null
+
+    private fun modoDeshabilitadoBajo(ev: MotionEvent): RadioButton? =
+        listOf(R.id.rb_three_stop, R.id.rb_single_stop)
+            .mapNotNull { findViewById<RadioButton>(it) }
+            .firstOrNull { !it.isEnabled && it.isShown && contiene(it, ev) }
+
+    private fun contiene(v: View, ev: MotionEvent): Boolean {
+        val r = android.graphics.Rect()
+        // El evento de la Activity viene en coordenadas de la ventana, las mismas que getGlobalVisibleRect.
+        return v.getGlobalVisibleRect(r) && r.contains(ev.x.toInt(), ev.y.toInt())
     }
 
     /** `Licensing.sync` es bloqueante: va en IO. Sin sincronizaciones encimadas: si hay una en curso, se encola. */

@@ -37,6 +37,16 @@ object AppApi {
     fun isClientPilot(project: JSONObject): Boolean = project.optBoolean("is_client_pilot", false)
 
     /**
+     * `license.package` del proyecto según `app_flight_projects`, para limitar el modo aunque no haya lote (teléfono
+     * sin control). `null` sin licencia, con licencia `finished` o desde un servidor viejo sin el campo: no se limita.
+     */
+    fun licensePackage(project: JSONObject): String? {
+        val license = project.optJSONObject("license") ?: return null
+        if (license.optString("status") == "finished" || license.isNull("package")) return null
+        return license.optString("package").ifEmpty { null }
+    }
+
+    /**
      * ¿El caché de proyectos dice qué proyectos son de piloto cliente? Uno guardado por la app 3.0 no trae
      * `is_client_pilot`: leerlo daría `false` (técnico, sin licencia) en proyectos que sí la piden, así que no se usa.
      */

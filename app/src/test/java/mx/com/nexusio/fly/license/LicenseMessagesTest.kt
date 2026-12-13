@@ -207,4 +207,35 @@ class LicenseMessagesTest {
         assertNull(LicenseMessages.assetIdForSelection(dupCache, null, "WTG-01"))
         assertNull(LicenseMessages.assetIdForSelection(dupCache, null, "WTG-09"))
     }
+
+    // --- modo según la suscripción del proyecto (sin control, sin lote) ---
+
+    @Test
+    fun unavailableModeMessagePerPackage() {
+        assertEquals(
+            "Este modo no está disponible con la suscripción del proyecto (Three Stop).",
+            LicenseMessages.unavailableModeMessage("a_three_stop")
+        )
+        assertEquals(
+            "Este modo no está disponible con la suscripción del proyecto (One Stop).",
+            LicenseMessages.unavailableModeMessage("a_one_stop")
+        )
+        assertNull(LicenseMessages.unavailableModeMessage("b_integral"))
+        assertNull(LicenseMessages.unavailableModeMessage(""))
+    }
+
+    @Test
+    fun effectivePackageUsesTheLeaseFirstThenTheProject() {
+        assertEquals("a_one_stop", LicenseMessages.effectivePackage("a_one_stop", "a_three_stop"))
+        // Sin lote (teléfono sin control): manda el paquete que trae la lista de proyectos.
+        assertEquals("a_three_stop", LicenseMessages.effectivePackage(null, "a_three_stop"))
+        assertEquals("a_three_stop", LicenseMessages.effectivePackage("", "a_three_stop"))
+        assertNull(LicenseMessages.effectivePackage(null, null))
+    }
+
+    @Test
+    fun phoneWithoutControllerAndThreeStopProjectLeavesOnlyThreeStop() {
+        val pkg = LicenseMessages.effectivePackage(null, "a_three_stop")
+        assertEquals(setOf("three_stop"), LicenseMessages.allowedMethods(pkg))
+    }
 }

@@ -58,6 +58,20 @@ object LicenseMessages {
         return ALL_METHODS.filterTo(LinkedHashSet()) { allows(packageCode, it) }
     }
 
+    /**
+     * Paquete que limita el modo: el del lote si lo hay (manda), y si no ([leasePackage] `null` o `""`, como en un
+     * teléfono sin control) el `license.package` que trae la lista de proyectos ([projectPackage]).
+     */
+    fun effectivePackage(leasePackage: String?, projectPackage: String?): String? =
+        leasePackage?.takeIf { it.isNotEmpty() } ?: projectPackage
+
+    /** Texto al tocar el modo que el paquete no incluye; `null` si el paquete los incluye todos o no hay paquete. */
+    fun unavailableModeMessage(packageCode: String): String? = when (packageCode) {
+        "a_three_stop" -> "Este modo no está disponible con la suscripción del proyecto (Three Stop)."
+        "a_one_stop" -> "Este modo no está disponible con la suscripción del proyecto (One Stop)."
+        else -> null
+    }
+
     private fun allows(packageCode: String, method: String): Boolean = when (packageCode) {
         "b_integral" -> method == LeasePayload.METHOD_THREE_STOP || method == LeasePayload.METHOD_ONE_STOP
         "a_three_stop" -> method == LeasePayload.METHOD_THREE_STOP
