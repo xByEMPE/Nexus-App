@@ -21,20 +21,25 @@ class PresenceReporter(private val store: Store, private val clock: () -> Long =
         fun setLastReportAt(email: String, millis: Long)
     }
 
-    /** Llama a [send] si ya pasó el plazo para [email]. Bloqueante: [send] hace la petición de red. */
+    /**
+     * Llama a [send] si ya pasó el plazo para [email] (sin espacios ni mayúsculas: la misma cuenta escrita distinto
+     * comparte el plazo). Si el último intento quedó en el futuro (el reloj del teléfono se atrasó), se reporta ya.
+     * Bloqueante: [send] hace la petición de red.
+     */
     @Synchronized
     fun reportIfDue(email: String, send: () -> Unit) {
+        val account = email.trim().lowercase()
         val now = clock()
-        val last = store.lastReportAt(email)
-        if (last != 0L && now - last < INTERVAL_MS) return
+        val last = store.lastReportAt(account)
+        if (last != 0L && now >= last && now - last < INTERVAL_MS) return
         try {
             send()
-            store.setLastReportAt(email, now)
+            store.setLastReportAt(account, now)
         } catch (e: IOException) {
             // Sin red: no cuenta, se reintenta en la siguiente llamada.
         } catch (e: Exception) {
             // El servidor respondió con error (AppApiException) u otro fallo: cuenta como intento.
-            store.setLastReportAt(email, now)
+            store.setLastReportAt(account, now)
         }
     }
 

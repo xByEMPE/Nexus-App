@@ -56,6 +56,28 @@ class PresenceReporterTest {
     }
 
     @Test
+    fun clockGoingBackwardsDoesNotSuppressPresence() {
+        report()
+        assertEquals(1, calls)
+        // El reloj del teléfono se atrasa una hora: el último intento queda en el futuro.
+        now -= 60 * minute
+        report()
+        assertEquals(2, calls)
+        // Desde la nueva hora vuelve a contar el plazo normal.
+        now += 14 * minute
+        report()
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun theSameAccountTypedDifferentlySharesTheThrottle() {
+        report("Piloto@Nexus.mx ")
+        report(" piloto@nexus.MX")
+        assertEquals(1, calls)
+        assertEquals(setOf("piloto@nexus.mx"), store.times.keys)
+    }
+
+    @Test
     fun deviceNameDoesNotRepeatTheManufacturer() {
         assertEquals("Google Pixel 7", PresenceReporter.deviceName("Google", "Pixel 7"))
         assertEquals("samsung SM-G991B", PresenceReporter.deviceName("samsung", "SM-G991B"))
