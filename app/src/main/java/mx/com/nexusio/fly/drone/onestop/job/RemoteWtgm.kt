@@ -57,6 +57,14 @@ object RemoteWtgmParser {
         )
     }
 
+    /**
+     * Una fila por modelo de máquina: agrupa las que comparten parque, fabricante, modelo y dimensiones.
+     * Conserva el orden de la lista recibida y devuelve el primer elemento de cada grupo con su conteo.
+     */
+    fun grouped(rows: List<RemoteWtgm>): List<Pair<RemoteWtgm, Int>> =
+        rows.groupBy { listOf(it.windFarm, it.manufacturer, it.model, it.towerHeightM, it.rotorDiameterM, it.bladeLengthM) }
+            .values.map { it.first() to it.size }
+
     fun sameFarm(a: String?, b: String?): Boolean {
         val x = a?.let(::normalize).orEmpty()
         return x.isNotEmpty() && x == b?.let(::normalize).orEmpty()

@@ -79,6 +79,9 @@
                 android:drawableStart="@drawable/ic_nx_lock"
                 android:hint="Contraseña"
                 android:inputType="textPassword"
+                android:gravity="center_vertical"
+                android:paddingTop="0dp"
+                android:paddingBottom="0dp"
                 android:paddingEnd="44dp" />
         </com.google.android.material.textfield.TextInputLayout>
 

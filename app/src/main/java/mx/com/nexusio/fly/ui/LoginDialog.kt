@@ -68,6 +68,7 @@ object LoginDialog {
                 if (conn.responseCode == 200) {
                     val json = JSONObject(conn.inputStream.bufferedReader().readText())
                     SessionManager.saveSession(activity, json, email)
+                    PresenceReporter.report(activity)
                     withContext(Dispatchers.Main) {
                         dialog.dismiss()
                         onSuccess()

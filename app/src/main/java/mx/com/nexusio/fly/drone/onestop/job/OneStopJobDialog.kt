@@ -205,28 +205,29 @@ class OneStopJobDialog(
             result.onSuccess { rows ->
                 if (rows.isEmpty()) { setStatus(R.string.onestop_remote_empty, error = true); return@onSuccess }
                 root.findViewById<TextView>(R.id.tv_job_status).visibility = View.GONE
-                showRemoteList(RemoteWtgmParser.sorted(rows, windFarm))
+                showRemoteList(RemoteWtgmParser.grouped(RemoteWtgmParser.sorted(rows, windFarm)))
             }
         }
     }
 
-    private fun showRemoteList(rows: List<RemoteWtgm>) {
+    private fun showRemoteList(rows: List<Pair<RemoteWtgm, Int>>) {
         val none = activity.getString(R.string.onestop_remote_item_none)
-        val labels = rows.map { r ->
+        val labels = rows.map { (r, count) ->
             val specs = activity.getString(R.string.onestop_remote_item_specs, meters(r.towerHeightM, none), meters(r.rotorDiameterM, none), meters(r.bladeLengthM, none))
-            val title = listOf(r.windFarm.ifEmpty { none }, listOf(r.manufacturer, r.model).filter { it.isNotEmpty() }.joinToString(" ")).filter { it.isNotEmpty() }.joinToString(" · ")
+            val title = listOf(r.windFarm.ifEmpty { none }, listOf(r.manufacturer, r.model).filter { it.isNotEmpty() }.joinToString(" ")).filter { it.isNotEmpty() }.joinToString(" · ") +
+                if (count > 1) " · " + activity.getString(R.string.onestop_remote_item_count, count) else ""
             val mark = if (RemoteWtgmParser.sameFarm(r.windFarm, windFarm)) "★ " else ""
             activity.getString(R.string.onestop_remote_item_fmt, mark, title, listOf(specs, r.createdDay).filter { it.isNotEmpty() }.joinToString(" · "))
         }
         AlertDialog.Builder(activity, R.style.Theme_Nexus_Dialog)
             .setTitle(R.string.onestop_remote_list_title)
-            .setItems(labels.toTypedArray()) { _, index -> confirmRemote(rows[index], rows) }
+            .setItems(labels.toTypedArray()) { _, index -> confirmRemote(rows[index].first, rows) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
     /** Pregunta si es el job correcto antes de descargarlo; si no, vuelve a la lista. */
-    private fun confirmRemote(item: RemoteWtgm, rows: List<RemoteWtgm>) {
+    private fun confirmRemote(item: RemoteWtgm, rows: List<Pair<RemoteWtgm, Int>>) {
         val none = activity.getString(R.string.onestop_remote_item_none)
         var message = activity.getString(
             R.string.onestop_remote_confirm_body, item.windFarm.ifEmpty { none },
