@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
 import mx.com.nexusio.fly.drone.onestop.DjiObstacleAvoidancePort
 import mx.com.nexusio.fly.drone.onestop.DjiReturnHomePort
 import mx.com.nexusio.fly.drone.onestop.ObstacleAvoidanceSetup
+import mx.com.nexusio.fly.drone.onestop.ThreeStopSetupReport
+import mx.com.nexusio.fly.drone.onestop.AvoidanceDirection
 import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
 import mx.com.nexusio.fly.drone.settings.MissionLease
 import mx.com.nexusio.fly.license.LicenseMessages
@@ -513,20 +515,25 @@ class FlightActivity : AppCompatActivity() {
     // ==========================================
     private fun aplicarSeguridadObligatoria() {
         lifecycleScope.launch {
-            val failures = ArrayList<String>()
+            var failsafeFailed = false
             try {
                 returnHomePort.setFailsafe("HOVER")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failures += "failsafe HOVER"
+                failsafeFailed = true
             }
-            val avoidance = ObstacleAvoidanceSetup.apply(avoidancePort, ObstacleAvoidanceSetup.THREE_STOP)
-            if (avoidance.any { it.step.startsWith("HORIZONTAL braking") }) {
-                mostrarToast("El dron no acepta frenar a 2.5 m: Three Stop trabaja a 3.8 m de la pala")
-            } else if (failures.isNotEmpty() || avoidance.isNotEmpty()) {
-                mostrarToast("El dron rechazó: " + (failures + avoidance.map { it.step }).joinToString(", "))
-            }
+            val settings = ObstacleAvoidanceSetup.THREE_STOP
+            val avoidance = ObstacleAvoidanceSetup.apply(avoidancePort, settings)
+            val steps = ObstacleAvoidanceSetup.stepCount(settings)
+            // Lo que de verdad quedó: el dron puede aceptar el valor y aun así frenar más lejos.
+            val brakingM = if (ThreeStopSetupReport.allFailed(failsafeFailed, avoidance, steps)) null
+                else avoidancePort.brakingDistance(AvoidanceDirection.HORIZONTAL)
+            val lines = ThreeStopSetupReport.lines(
+                failsafeFailed, avoidance, steps, brakingM,
+                restoreUnrecorded = avoidancePort.restoreUnrecorded || returnHomePort.restoreUnrecorded,
+            )
+            if (lines.isNotEmpty()) mostrarToast(lines.joinToString("\n"))
         }
     }
 

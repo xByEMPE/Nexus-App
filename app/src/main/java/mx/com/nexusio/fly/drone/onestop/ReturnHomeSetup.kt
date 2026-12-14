@@ -163,6 +163,9 @@ class DjiReturnHomePort(
 
     class DjiReturnHomeException(error: IDJIError) : Exception(error.description())
 
+    /** Algún cambio no quedó grabado para restaurarlo porque el dron no dio su serial. */
+    val restoreUnrecorded: Boolean get() = recorder.serialMissed
+
     override suspend fun homeLocation(): Pair<Double, Double>? {
         if (read(KeyTools.createKey(FlightControllerKey.KeyIsHomeLocationSet)) != true) return null
         val h = read(KeyTools.createKey(FlightControllerKey.KeyHomeLocation)) ?: return null

@@ -9,6 +9,7 @@ import dji.v5.manager.aircraft.perception.data.ObstacleAvoidanceType
 import dji.v5.manager.aircraft.perception.data.PerceptionDirection
 import dji.v5.manager.KeyManager
 import android.util.Log
+import mx.com.nexusio.fly.drone.settings.DRONE_TIMEOUT_MS
 import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
 import mx.com.nexusio.fly.drone.settings.PendingDroneRestore
 import mx.com.nexusio.fly.drone.settings.RestoreCoordinator
@@ -19,6 +20,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class AvoidanceDirection { UPWARD, DOWNWARD, HORIZONTAL }
 
@@ -51,6 +53,9 @@ object ObstacleAvoidanceSetup {
         DirectionSetting(AvoidanceDirection.UPWARD, brakingM = 3.0, warningM = 10.0),
         DirectionSetting(AvoidanceDirection.DOWNWARD, brakingM = 3.0, warningM = 10.0),
     )
+
+    /** Pasos que [apply] intenta con [settings]: el modo FRENO y, por dirección, activar + freno + aviso. */
+    fun stepCount(settings: List<DirectionSetting>): Int = 1 + 3 * settings.size
 
     /** Un paso que el dron rechazó, con el motivo. */
     data class Failure(val step: String, val message: String)
@@ -103,6 +108,14 @@ class DjiObstacleAvoidancePort(
         AvoidanceDirection.UPWARD -> "up"
         AvoidanceDirection.DOWNWARD -> "down"
         AvoidanceDirection.HORIZONTAL -> "horizontal"
+    }
+
+    /** Algún cambio no quedó grabado para restaurarlo porque el dron no dio su serial. */
+    val restoreUnrecorded: Boolean get() = recorder.serialMissed
+
+    /** Distancia de frenado que tiene el dron en [direction]; null si no responde (acotado a [DRONE_TIMEOUT_MS]). */
+    suspend fun brakingDistance(direction: AvoidanceDirection): Double? = withTimeoutOrNull(DRONE_TIMEOUT_MS) {
+        param<Double> { pm.getObstacleAvoidanceBrakingDistance(direction.toDji(), it) }
     }
 
     override suspend fun setBrakeMode() = recorder.change(
