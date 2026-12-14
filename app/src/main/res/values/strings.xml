@@ -91,6 +91,14 @@
     <string name="onestop_rth_unsafe_error">No se pudo comprobar la vuelta a casa: %1$s</string>
     <string name="onestop_rth_rejected">el dron no aceptó la altura de vuelta a casa</string>
     <string name="onestop_rth_plan">Vuelta a casa si se pierde el enlace: a la altura actual (RTH %1$d m) o subiendo a %2$d m por encima del rotor, según el tramo</string>
+    <string name="onestop_height_raised">Límite de altura subido a %1$d m para esta misión</string>
+    <string name="onestop_distance_raised">Límite de distancia subido a %1$d m para esta misión</string>
+    <string name="onestop_height_out_of_range">La misión necesita %1$d m de altura y el dron admite %2$d m</string>
+    <string name="onestop_distance_out_of_range">La misión necesita %1$d m de distancia y el dron admite %2$d m</string>
+    <string name="onestop_height_limit_failed">No se pudo comprobar el límite de altura del dron (%1$s)</string>
+    <string name="onestop_distance_limit_failed">No se pudo comprobar el límite de distancia del dron (%1$s)</string>
+    <string name="main_drone_restore_applied">Se restauraron los ajustes del dron que cambió la misión</string>
+    <string name="main_drone_restore_partial">Algunos ajustes del dron no se pudieron restaurar</string>
     <string name="onestop_avoidance_failed">Aviso: el dron no aceptó la evasión de obstáculos en modo freno (%1$s). Revísela en DJI Pilot</string>
     <string name="onestop_distance_none">Distancia: -- m</string>
     <string name="onestop_distance_fmt">%1$s: %2$.2f m</string>

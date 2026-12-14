@@ -1,6 +1,7 @@
 package mx.com.nexusio.fly.drone.onestop
 
 import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
+import mx.com.nexusio.fly.drone.settings.MissionLimits
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -77,6 +78,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.ceil
+import kotlin.math.max
 
 // DJI MSDK V5
 import dji.sdk.keyvalue.key.CameraKey
@@ -143,6 +146,8 @@ class OneStopFlightActivity : AppCompatActivity() {
     private val returnHomePort by lazy { DjiReturnHomePort(DroneRestoreProvider.store(this)) }
     private val rthController by lazy { ReturnHomeHeightController(returnHomePort) }
     private var rthProblem: String? = null
+    /** Límites del dron que se subieron para el plan actual, para mostrarlo junto al resumen. */
+    private var limitsRaisedNote: String? = null
     private var rthIndex = 0
     /** Distancia frente al rotor a la que habría que poner casa (del último diagnóstico no seguro), para el botón H. */
     private var requiredHomeAheadM: Double? = null
@@ -276,6 +281,7 @@ class OneStopFlightActivity : AppCompatActivity() {
         WaypointMissionManager.getInstance().addWaypointMissionExecuteStateListener(missionStateListener)
         activarEvasionDeObstaculos()
         prepararVueltaACasa()
+        subirLimiteDeAlturaParaMedir()
         rcMode = getSharedPreferences(PREFS_SAFETY, MODE_PRIVATE).getInt("rc_mode", 2)
         escucharSticks()
         escucharBotonesBrillo()
@@ -333,15 +339,45 @@ class OneStopFlightActivity : AppCompatActivity() {
     /**
      * Al salir del One Stop: devuelve la cámara a como estaba (lente, zoom, tamaño de foto, corrección de distorsión,
      * obturador y exposición). La evasión de obstáculos y la vuelta a casa ya no se restauran aquí: sus valores previos
-     * quedan en la restauración pendiente (Task 6 conecta el restaurador, que los aplica con el dron en tierra).
+     * quedan en la restauración pendiente, que el restaurador aplica solo con el dron en tierra (si sigue en vuelo, lo
+     * hace la pantalla principal al aterrizar).
      */
     private fun restaurarDron() {
         manualExposureActive = false
+        val restorer = DroneRestoreProvider.restorer(this)
         // Ámbito propio: debe completarse aunque la actividad se esté cerrando.
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             if (::cameraPort.isInitialized) runCatching { cameraPort.restorePrevious() }
-            // Task 6: DroneRestoreProvider.restorer(this).restoreIfLanded()
+            runCatching { restorer.restoreIfLanded() }
         }
+    }
+
+    /**
+     * Antes de medir, la RTH sube por encima del rotor: si el límite de altura del dron no llega, se sube (con margen) y
+     * se avisa. Si no se puede, solo se avisa: el vuelo manual no se bloquea. Va tras la preparación de la RTH.
+     */
+    private fun subirLimiteDeAlturaParaMedir() {
+        scope.launch {
+            val needed = ReturnHomeSafety.climbHeightBeforeMeasuringM(hubHeightM, bladeLengthM)
+            val message = limitMessage(MissionLimitsSetup.ensureHeight(returnHomePort, needed), height = true, includeRaised = true)
+                ?: return@launch
+            tvInfo.text = message
+            tvInfo.visibility = View.VISIBLE
+        }
+    }
+
+    /** Texto para el piloto de un [LimitOutcome]; null si no hay nada que decir ([includeRaised] incluye las subidas). */
+    private fun limitMessage(outcome: LimitOutcome, height: Boolean, includeRaised: Boolean): String? = when (outcome) {
+        LimitOutcome.Enough -> null
+        is LimitOutcome.Raised -> if (!includeRaised) null
+            else getString(if (height) R.string.onestop_height_raised else R.string.onestop_distance_raised, outcome.toM)
+        is LimitOutcome.OutOfRange -> getString(
+            if (height) R.string.onestop_height_out_of_range else R.string.onestop_distance_out_of_range,
+            outcome.neededM, outcome.maxM,
+        )
+        is LimitOutcome.Failed -> getString(
+            if (height) R.string.onestop_height_limit_failed else R.string.onestop_distance_limit_failed, outcome.message,
+        )
     }
 
     /**
@@ -364,13 +400,31 @@ class OneStopFlightActivity : AppCompatActivity() {
      */
     private suspend fun programarVueltaACasa(result: MissionPipeline.Result): String? {
         rthController.schedule = null
+        limitsRaisedNote = null
         val home = returnHomePort.homeLocation() ?: return getString(R.string.onestop_rth_no_home)
         // Las altitudes del dron son relativas al despegue: casa está a 0 m.
         val homeLocal = GeoMath.toLocal(result.worldOrigin, GeoPoint(home.first, home.second, 0.0))
-        val range = returnHomePort.rthHeightRange()
         val needed = ReturnHomeSafety.climbHeightAboveHomeM(result.turbine, homeLocal)
-        val h = ReturnHomeSetup.heightsWithin(range, needed)
         val waypoints = result.localWaypoints.map { it.point }
+        // Límites del dron antes de leer el rango de RTH, para que este ya refleje el límite de altura subido.
+        val highestWpM = waypoints.maxOfOrNull { ceil(it.z - homeLocal.z).toInt() } ?: 0
+        val heightOutcome = MissionLimitsSetup.ensureHeight(returnHomePort, max(needed, highestWpM))
+        if (heightOutcome is LimitOutcome.OutOfRange || heightOutcome is LimitOutcome.Failed) {
+            return limitMessage(heightOutcome, height = true, includeRaised = false)
+        }
+        val distanceOutcome = MissionLimitsSetup.ensureDistance(
+            returnHomePort, MissionLimits.maxHorizontalDistanceM(waypoints, homeLocal) + MissionLimits.MARGIN_M,
+        )
+        if (distanceOutcome is LimitOutcome.OutOfRange || distanceOutcome is LimitOutcome.Failed) {
+            return limitMessage(distanceOutcome, height = false, includeRaised = false)
+        }
+        limitsRaisedNote = listOfNotNull(
+            limitMessage(heightOutcome, height = true, includeRaised = true),
+            limitMessage(distanceOutcome, height = false, includeRaised = true),
+        ).joinToString("\n").ifEmpty { null }
+        Log.i(RTH_TAG, "mission_limits height=$heightOutcome distance=$distanceOutcome")
+        val range = returnHomePort.rthHeightRange()
+        val h = ReturnHomeSetup.heightsWithin(range, needed)
         val schedule = withContext(Dispatchers.Default) {
             ReturnHomeSafety.schedule(result.turbine, waypoints, homeLocal, h.heights)
         }
@@ -868,7 +922,7 @@ class OneStopFlightActivity : AppCompatActivity() {
             .getOrElse { getString(R.string.onestop_rth_unsafe_error, it.message ?: it.javaClass.simpleName) }
         tvInfo.text = rthProblem ?: (baseText + "\n" + rthController.schedule?.let {
             getString(R.string.onestop_rth_plan, it.heights.levelM, it.heights.climbM)
-        })
+        } + (limitsRaisedNote?.let { "\n" + it } ?: ""))
         tvInfo.visibility = View.VISIBLE
     }
 

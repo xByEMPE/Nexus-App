@@ -75,6 +75,9 @@ import dji.sdk.keyvalue.key.RemoteControllerKey
 import dji.sdk.keyvalue.value.remotecontroller.ControlMode
 import dji.v5.common.callback.CommonCallbacks
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicBoolean
+import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
+import mx.com.nexusio.fly.drone.settings.RestoreOutcome
 
 class MainActivity : AppCompatActivity(), SDKManagerCallback {
 
@@ -154,6 +157,12 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
 
     private var isRcModeInitialized = false
     private var isDroneConnected = false
+
+    // Restauración de los ajustes que cambió una misión: solo con el dron en tierra (ver DroneRestorer).
+    /** Dueño propio del listen de KeyIsFlying, para cancelarlo en onPause sin tocar los demás listens de la activity. */
+    private val flyingListenOwner = Any()
+    private val restoreRunning = AtomicBoolean(false)
+    @Volatile private var resumed = false
 
     private val skyConditions = arrayOf(
         "Indefinido", "Sin nubes significativas", "Cielo soleado", "Cielo despejado",
@@ -239,6 +248,12 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                 actualizarVisibilidadRotorYValidar()
             }
         }
+    }
+
+    override fun onPause() {
+        resumed = false
+        KeyManager.getInstance().cancelListen(flyingListenOwner)
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -371,6 +386,8 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         super.onResume()
         actualizarPildoraPiloto()
         if (!sdkRegistered) { registerAttempts = 0; registrarDJISDK() }
+        resumed = true
+        escucharAterrizaje()
         if (SessionManager.email(this).isNotEmpty() && projectsList.isEmpty()) {
             descargarProyectos()
         }
@@ -1206,6 +1223,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         sdkRegistered = true
         registerHandler.removeCallbacks(retryRegisterRunnable)
         initDroneConnectionListener()
+        runOnUiThread { if (resumed) escucharAterrizaje() }
     }
     override fun onRegisterFailure(error: IDJIError?) {
         Log.e(TAG, "Registro del SDK fallido: ${error?.description()}")
@@ -1237,10 +1255,48 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
         }
         KeyManager.getInstance().listen(connectionKey, this) { _, newValue ->
             isDroneConnected = newValue ?: false
+            // Al conectar el dron, un intento de aplicar la restauración pendiente (si está en tierra).
+            if (isDroneConnected && resumed) restaurarAjustesSiEnTierra()
             runOnUiThread {
                 actualizarInterfazDron(isDroneConnected)
                 actualizarVisibilidadRotorYValidar()
             }
+        }
+    }
+
+    /**
+     * Mientras esta pantalla está visible, al aterrizar (KeyIsFlying pasa a false) se aplican los ajustes del dron que
+     * dejó pendientes una misión; también una vez al volver a la pantalla. Se cancela en onPause.
+     */
+    private fun escucharAterrizaje() {
+        if (!sdkRegistered) return
+        val km = KeyManager.getInstance()
+        km.cancelListen(flyingListenOwner)
+        km.listen(KeyTools.createKey(FlightControllerKey.KeyIsFlying), flyingListenOwner) { old, flying ->
+            if (flying == false && old != false) restaurarAjustesSiEnTierra()
+        }
+        restaurarAjustesSiEnTierra()
+    }
+
+    private fun restaurarAjustesSiEnTierra() {
+        if (!restoreRunning.compareAndSet(false, true)) return
+        val restorer = DroneRestoreProvider.restorer(this)
+        CoroutineScope(Dispatchers.IO).launch {
+            val outcome = try {
+                restorer.restoreIfLanded()
+            } catch (e: Exception) {
+                Log.e(TAG, "Restauración de ajustes del dron fallida: ${e.message}")
+                null
+            } finally {
+                restoreRunning.set(false)
+            }
+            Log.i(TAG, "Restauración de ajustes del dron: $outcome")
+            val message = when (outcome) {
+                RestoreOutcome.APPLIED -> getString(R.string.main_drone_restore_applied)
+                RestoreOutcome.PARTIAL -> getString(R.string.main_drone_restore_partial)
+                else -> null
+            }
+            if (message != null) withContext(Dispatchers.Main) { mostrarToast(message) }
         }
     }
 
