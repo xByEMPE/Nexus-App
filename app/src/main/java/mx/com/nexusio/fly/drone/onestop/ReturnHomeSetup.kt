@@ -1,6 +1,9 @@
 package mx.com.nexusio.fly.drone.onestop
 
 import mx.com.nexusio.fly.drone.onestop.flightcore.ReturnHomeSafety
+import mx.com.nexusio.fly.drone.settings.PendingDroneRestore
+import mx.com.nexusio.fly.drone.settings.SavedValue
+import mx.com.nexusio.fly.drone.settings.SettingIds
 import dji.sdk.keyvalue.key.DJIKey
 import dji.sdk.keyvalue.key.FlightControllerKey
 import dji.sdk.keyvalue.key.KeyTools
@@ -24,7 +27,38 @@ interface ReturnHomePort {
     suspend fun rthHeightRange(): IntRange?
 
     /** Ante pérdida de enlace en vuelo manual: volver a casa. */
-    suspend fun setFailsafeGoHome()
+    suspend fun setFailsafeGoHome() = setFailsafe("GOHOME")
+
+    /** [action]: "GOHOME" | "HOVER" | "LANDING". */
+    suspend fun setFailsafe(action: String) {
+        throw UnsupportedOperationException("failsafe not supported")
+    }
+
+    suspend fun heightLimit(): Int? {
+        throw UnsupportedOperationException("height limit not supported")
+    }
+
+    suspend fun heightLimitRange(): IntRange? {
+        throw UnsupportedOperationException("height limit range not supported")
+    }
+
+    suspend fun setHeightLimit(m: Int) {
+        throw UnsupportedOperationException("height limit not supported")
+    }
+
+    /** (activado, metros) del límite de distancia, o null si no responde. */
+    suspend fun distanceLimit(): Pair<Boolean, Int>? {
+        throw UnsupportedOperationException("distance limit not supported")
+    }
+
+    suspend fun distanceLimitRange(): IntRange? {
+        throw UnsupportedOperationException("distance limit range not supported")
+    }
+
+    /** Solo escribe el valor; nunca activa ni desactiva el límite. */
+    suspend fun setDistanceLimit(m: Int) {
+        throw UnsupportedOperationException("distance limit not supported")
+    }
 
     /** RTH a altura fija (sube, recta y baja), la que modela [ReturnHomeSafety]; no todos los drones la tienen. */
     suspend fun setFixedHeightPath()
@@ -38,9 +72,6 @@ interface ReturnHomePort {
     suspend fun setHomeToAircraftLocation() {
         throw UnsupportedOperationException("set home not supported")
     }
-
-    /** Devuelve la vuelta a casa a como estaba antes de cambiarla; devuelve lo que no pudo restaurar. */
-    suspend fun restorePrevious(): List<String> = emptyList()
 }
 
 /**
@@ -114,9 +145,9 @@ class ReturnHomeHeightController(private val port: ReturnHomePort) {
     }
 }
 
-/** [ReturnHomePort] sobre las claves del controlador de vuelo de DJI MSDK v5, guardando los valores previos. */
-class DjiReturnHomePort : ReturnHomePort {
-    private val journal = RestoreJournal()
+/** [ReturnHomePort] sobre las claves del controlador de vuelo de DJI MSDK v5, guardando los valores previos en [store]. */
+class DjiReturnHomePort(private val store: PendingDroneRestore) : ReturnHomePort {
+    private var serial: String? = null
 
     class DjiReturnHomeException(error: IDJIError) : Exception(error.description())
 
@@ -134,11 +165,47 @@ class DjiReturnHomePort : ReturnHomePort {
         return min..max
     }
 
-    override suspend fun setFailsafeGoHome() = change("failsafe", KeyTools.createKey(FlightControllerKey.KeyFailsafeAction), FailsafeAction.GOHOME)
+    override suspend fun setFailsafe(action: String) = change(
+        SettingIds.FAILSAFE, KeyTools.createKey(FlightControllerKey.KeyFailsafeAction), FailsafeAction.valueOf(action),
+    ) { SavedValue.EnumV(it.name) }
 
-    override suspend fun setFixedHeightPath() = change("rth path", KeyTools.createKey(FlightControllerKey.KeyGoHomePathMode), GoHomePathMode.HEIGHT_FIXED)
+    override suspend fun setFixedHeightPath() = change(
+        SettingIds.RTH_PATH, KeyTools.createKey(FlightControllerKey.KeyGoHomePathMode), GoHomePathMode.HEIGHT_FIXED,
+    ) { SavedValue.EnumV(it.name) }
 
-    override suspend fun setRthHeight(meters: Int) = change("rth height", KeyTools.createKey(FlightControllerKey.KeyGoHomeHeight), meters)
+    override suspend fun setRthHeight(meters: Int) = change(
+        SettingIds.RTH_HEIGHT, KeyTools.createKey(FlightControllerKey.KeyGoHomeHeight), meters,
+    ) { SavedValue.IntV(it) }
+
+    override suspend fun heightLimit(): Int? = read(KeyTools.createKey(FlightControllerKey.KeyHeightLimit))
+
+    override suspend fun heightLimitRange(): IntRange? {
+        val r = read(KeyTools.createKey(FlightControllerKey.KeyHeightLimitRange)) ?: return null
+        val min = r.min ?: return null
+        val max = r.max ?: return null
+        return min..max
+    }
+
+    override suspend fun setHeightLimit(m: Int) = change(
+        SettingIds.HEIGHT_LIMIT, KeyTools.createKey(FlightControllerKey.KeyHeightLimit), m,
+    ) { SavedValue.IntV(it) }
+
+    override suspend fun distanceLimit(): Pair<Boolean, Int>? {
+        val enabled = read(KeyTools.createKey(FlightControllerKey.KeyDistanceLimitEnabled)) ?: return null
+        val m = read(KeyTools.createKey(FlightControllerKey.KeyDistanceLimit)) ?: return null
+        return enabled to m
+    }
+
+    override suspend fun distanceLimitRange(): IntRange? {
+        val r = read(KeyTools.createKey(FlightControllerKey.KeyDistanceLimitRange)) ?: return null
+        val min = r.min ?: return null
+        val max = r.max ?: return null
+        return min..max
+    }
+
+    override suspend fun setDistanceLimit(m: Int) = change(
+        SettingIds.DISTANCE_LIMIT, KeyTools.createKey(FlightControllerKey.KeyDistanceLimit), m,
+    ) { SavedValue.IntV(it) }
 
     override suspend fun setHomeToAircraftLocation() = suspendCancellableCoroutine<Unit> { cont ->
         KeyManager.getInstance().performAction(
@@ -150,10 +217,14 @@ class DjiReturnHomePort : ReturnHomePort {
         )
     }
 
-    override suspend fun restorePrevious(): List<String> = journal.restoreAll()
+    /** Graba el valor previo (si se pudo leer) antes de escribir; si no se pudo leer, igual se escribe. */
+    private suspend fun <T : Any> change(id: String, key: DJIKey<T>, value: T, toSaved: (T) -> SavedValue) {
+        read(key)?.let { store.recordIfFirst(aircraftSerial(), id, toSaved(it)) }
+        write(key, value)
+    }
 
-    private suspend fun <T : Any> change(name: String, key: DJIKey<T>, value: T) =
-        journal.change(name, read = { read(key) }, write = { v -> write(key, v) }, value = value)
+    private suspend fun aircraftSerial(): String =
+        serial ?: (read(KeyTools.createKey(FlightControllerKey.KeySerialNumber)) ?: "").also { serial = it }
 
     private suspend fun <T> read(key: DJIKey<T>): T? = suspendCancellableCoroutine { cont ->
         KeyManager.getInstance().getValue(key, object : CommonCallbacks.CompletionCallbackWithParam<T> {

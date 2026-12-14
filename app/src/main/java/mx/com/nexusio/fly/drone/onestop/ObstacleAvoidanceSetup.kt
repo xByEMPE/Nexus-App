@@ -1,10 +1,16 @@
 package mx.com.nexusio.fly.drone.onestop
 
+import dji.sdk.keyvalue.key.FlightControllerKey
+import dji.sdk.keyvalue.key.KeyTools
 import dji.v5.common.callback.CommonCallbacks
 import dji.v5.common.error.IDJIError
 import dji.v5.manager.aircraft.perception.PerceptionManager
 import dji.v5.manager.aircraft.perception.data.ObstacleAvoidanceType
 import dji.v5.manager.aircraft.perception.data.PerceptionDirection
+import dji.v5.manager.KeyManager
+import mx.com.nexusio.fly.drone.settings.PendingDroneRestore
+import mx.com.nexusio.fly.drone.settings.SavedValue
+import mx.com.nexusio.fly.drone.settings.SettingIds
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
@@ -18,9 +24,6 @@ interface ObstacleAvoidancePort {
     suspend fun setEnabled(direction: AvoidanceDirection, enabled: Boolean)
     suspend fun setBrakingDistance(direction: AvoidanceDirection, meters: Double)
     suspend fun setWarningDistance(direction: AvoidanceDirection, meters: Double)
-
-    /** Devuelve la evasión de obstáculos a como estaba antes de cambiarla; devuelve lo que no pudo restaurar. */
-    suspend fun restorePrevious(): List<String> = emptyList()
 }
 
 /**
@@ -67,12 +70,12 @@ object ObstacleAvoidanceSetup {
 }
 
 /**
- * [ObstacleAvoidancePort] sobre `PerceptionManager` de DJI MSDK v5. Guarda el valor previo de cada ajuste antes de
- * cambiarlo y [restorePrevious] lo repone al salir del One Stop, para que el método Three Stop quede como estaba.
+ * [ObstacleAvoidancePort] sobre `PerceptionManager` de DJI MSDK v5. Antes de cambiar cada ajuste graba su valor previo
+ * en [store] (restauración pendiente, que se aplica con el dron en tierra).
  */
-class DjiObstacleAvoidancePort : ObstacleAvoidancePort {
+class DjiObstacleAvoidancePort(private val store: PendingDroneRestore) : ObstacleAvoidancePort {
     private val pm get() = PerceptionManager.getInstance()
-    private val journal = RestoreJournal()
+    private var serial: String? = null
 
     class DjiAvoidanceException(error: IDJIError) : Exception(error.description())
 
@@ -82,35 +85,58 @@ class DjiObstacleAvoidancePort : ObstacleAvoidancePort {
         AvoidanceDirection.HORIZONTAL -> PerceptionDirection.HORIZONTAL
     }
 
-    override suspend fun setBrakeMode() = journal.change(
-        "type",
-        read = { param<ObstacleAvoidanceType> { pm.getObstacleAvoidanceType(it) } },
-        write = { v -> completion { pm.setObstacleAvoidanceType(v, it) } },
-        value = ObstacleAvoidanceType.BRAKE,
-    )
+    private fun AvoidanceDirection.settingDir() = when (this) {
+        AvoidanceDirection.UPWARD -> "up"
+        AvoidanceDirection.DOWNWARD -> "down"
+        AvoidanceDirection.HORIZONTAL -> "horizontal"
+    }
 
-    override suspend fun setEnabled(direction: AvoidanceDirection, enabled: Boolean) = journal.change(
-        "$direction enabled",
-        read = { param<Boolean> { pm.getObstacleAvoidanceEnabled(direction.toDji(), it) } },
-        write = { v -> completion { pm.setObstacleAvoidanceEnabled(v, direction.toDji(), it) } },
-        value = enabled,
-    )
+    override suspend fun setBrakeMode() {
+        record(SettingIds.AVOID_TYPE, param<ObstacleAvoidanceType> { pm.getObstacleAvoidanceType(it) }) { SavedValue.EnumV(it.name) }
+        completion { pm.setObstacleAvoidanceType(ObstacleAvoidanceType.BRAKE, it) }
+    }
 
-    override suspend fun setBrakingDistance(direction: AvoidanceDirection, meters: Double) = journal.change(
-        "$direction braking",
-        read = { param<Double> { pm.getObstacleAvoidanceBrakingDistance(direction.toDji(), it) } },
-        write = { v -> completion { pm.setObstacleAvoidanceBrakingDistance(v, direction.toDji(), it) } },
-        value = meters,
-    )
+    override suspend fun setEnabled(direction: AvoidanceDirection, enabled: Boolean) {
+        record(
+            SettingIds.avoidEnabled(direction.settingDir()),
+            param<Boolean> { pm.getObstacleAvoidanceEnabled(direction.toDji(), it) },
+        ) { SavedValue.BoolV(it) }
+        completion { pm.setObstacleAvoidanceEnabled(enabled, direction.toDji(), it) }
+    }
 
-    override suspend fun setWarningDistance(direction: AvoidanceDirection, meters: Double) = journal.change(
-        "$direction warning",
-        read = { param<Double> { pm.getObstacleAvoidanceWarningDistance(direction.toDji(), it) } },
-        write = { v -> completion { pm.setObstacleAvoidanceWarningDistance(v, direction.toDji(), it) } },
-        value = meters,
-    )
+    override suspend fun setBrakingDistance(direction: AvoidanceDirection, meters: Double) {
+        record(
+            SettingIds.avoidBraking(direction.settingDir()),
+            param<Double> { pm.getObstacleAvoidanceBrakingDistance(direction.toDji(), it) },
+        ) { SavedValue.DoubleV(it) }
+        completion { pm.setObstacleAvoidanceBrakingDistance(meters, direction.toDji(), it) }
+    }
 
-    override suspend fun restorePrevious(): List<String> = journal.restoreAll()
+    override suspend fun setWarningDistance(direction: AvoidanceDirection, meters: Double) {
+        record(
+            SettingIds.avoidWarning(direction.settingDir()),
+            param<Double> { pm.getObstacleAvoidanceWarningDistance(direction.toDji(), it) },
+        ) { SavedValue.DoubleV(it) }
+        completion { pm.setObstacleAvoidanceWarningDistance(meters, direction.toDji(), it) }
+    }
+
+    /** Graba el valor previo si se pudo leer (si no, la escritura sigue sin restauración para ese ajuste). */
+    private suspend fun <T : Any> record(id: String, previous: T?, toSaved: (T) -> SavedValue) {
+        if (previous == null) return
+        store.recordIfFirst(aircraftSerial(), id, toSaved(previous))
+    }
+
+    private suspend fun aircraftSerial(): String = serial ?: (readSerial() ?: "").also { serial = it }
+
+    private suspend fun readSerial(): String? = suspendCancellableCoroutine { cont ->
+        KeyManager.getInstance().getValue(
+            KeyTools.createKey(FlightControllerKey.KeySerialNumber),
+            object : CommonCallbacks.CompletionCallbackWithParam<String> {
+                override fun onSuccess(t: String?) { if (cont.isActive) cont.resume(t) }
+                override fun onFailure(error: IDJIError) { if (cont.isActive) cont.resume(null) }
+            },
+        )
+    }
 
     /** Lee un valor del dron; null si no responde (entonces ese ajuste no se podrá restaurar). */
     private suspend fun <T> param(call: (CommonCallbacks.CompletionCallbackWithParam<T>) -> Unit): T? =

@@ -1,5 +1,6 @@
 package mx.com.nexusio.fly.drone.onestop
 
+import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -136,11 +137,11 @@ class OneStopFlightActivity : AppCompatActivity() {
     private var manualExposureActive = false
     // M4E: gran angular para la foto ID y las 5 medidas; tele desde el ajuste de brillo hasta el final de la misión
     private var inspectionLensActive = false
-    private val avoidancePort = DjiObstacleAvoidancePort()
+    private val avoidancePort by lazy { DjiObstacleAvoidancePort(DroneRestoreProvider.store(this)) }
 
     // Vuelta a casa: altura por tramo para no cruzar el rotor si se pierde el enlace (ver ReturnHomeSafety)
-    private val returnHomePort = DjiReturnHomePort()
-    private val rthController = ReturnHomeHeightController(returnHomePort)
+    private val returnHomePort by lazy { DjiReturnHomePort(DroneRestoreProvider.store(this)) }
+    private val rthController by lazy { ReturnHomeHeightController(returnHomePort) }
     private var rthProblem: String? = null
     private var rthIndex = 0
     /** Distancia frente al rotor a la que habría que poner casa (del último diagnóstico no seguro), para el botón H. */
@@ -338,8 +339,7 @@ class OneStopFlightActivity : AppCompatActivity() {
         // Ámbito propio: debe completarse aunque la actividad se esté cerrando.
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             if (::cameraPort.isInitialized) runCatching { cameraPort.restorePrevious() }
-            runCatching { avoidancePort.restorePrevious() }
-            runCatching { returnHomePort.restorePrevious() }
+            // Task 6: DroneRestoreProvider.restorer(this).restoreIfLanded()
         }
     }
 
