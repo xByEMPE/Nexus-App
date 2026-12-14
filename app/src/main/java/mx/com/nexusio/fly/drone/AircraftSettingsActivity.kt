@@ -43,6 +43,7 @@ import mx.com.nexusio.fly.drone.settings.DroneSettingsController
 import mx.com.nexusio.fly.drone.settings.Field
 import mx.com.nexusio.fly.drone.settings.FieldState
 import mx.com.nexusio.fly.drone.settings.ParsedInput
+import mx.com.nexusio.fly.drone.settings.RcGpsNoFixException
 import mx.com.nexusio.fly.drone.settings.RestoreOutcome
 import mx.com.nexusio.fly.drone.settings.SettingsInput
 import mx.com.nexusio.fly.ui.NexusThemeMode
@@ -467,7 +468,11 @@ class AircraftSettingsActivity : AppCompatActivity() {
 
     private fun enviar(row: SettingRow, value: Any) {
         val field = row.spec.field
-        if (!droneConnected || loading || field in applying) return
+        if (!droneConnected || loading || field in applying) {
+            // P. ej. «Continuar» del aviso de permiso tras desconectarse el dron: que no parezca enviado.
+            mostrarMensaje(row, getString(R.string.settings_not_ready), R.color.nx_critical)
+            return
+        }
         applying += field
         row.message = Message(getString(R.string.settings_status_sending), R.color.nx_fg_muted)
         pintarFila(row)
@@ -515,9 +520,12 @@ class AircraftSettingsActivity : AppCompatActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnsupportedOperationException) {
-                // El control no tiene GPS utilizable: la opción no sirve en este equipo.
+                // Este control no tiene la clave de GPS: la opción no sirve en este equipo.
                 findViewById<View>(R.id.layout_home_rc).visibility = View.GONE
                 Message(getString(R.string.settings_home_rc_unavailable), R.color.nx_caution)
+            } catch (e: RcGpsNoFixException) {
+                // Tiene GPS pero aún sin posición: se conserva la opción para reintentar.
+                Message(getString(R.string.settings_home_rc_no_fix), R.color.nx_caution)
             } catch (e: Exception) {
                 Message(e.message?.takeIf { it.isNotBlank() } ?: getString(R.string.settings_drone_error), R.color.nx_critical)
             } finally {

@@ -79,34 +79,6 @@
             android:visibility="gone"
             app:switchPadding="8dp" />
 
-        <!-- Tres opciones -->
-        <RadioGroup
-            android:id="@+id/rg_setting_choice"
-            android:layout_width="420dp"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:saveEnabled="false"
-            android:visibility="gone">
-
-            <RadioButton
-                android:id="@+id/rb_setting_choice_1"
-                style="@style/Nx.Segment"
-                android:background="@drawable/bg_nx_segment_left"
-                android:saveEnabled="false" />
-
-            <RadioButton
-                android:id="@+id/rb_setting_choice_2"
-                style="@style/Nx.Segment"
-                android:background="@drawable/bg_nx_segment_mid"
-                android:saveEnabled="false" />
-
-            <RadioButton
-                android:id="@+id/rb_setting_choice_3"
-                style="@style/Nx.Segment"
-                android:background="@drawable/bg_nx_segment_right"
-                android:saveEnabled="false" />
-        </RadioGroup>
-
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_setting_apply"
             style="@style/Nx.Button.Mini"
@@ -117,6 +89,35 @@
             android:layout_marginStart="@dimen/nx_space_l"
             android:text="@string/settings_apply" />
     </LinearLayout>
+
+    <!-- Tres opciones: debajo del título, a todo el ancho (segmentos por peso) para que quepa en pantallas angostas -->
+    <RadioGroup
+        android:id="@+id/rg_setting_choice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal"
+        android:saveEnabled="false"
+        android:visibility="gone">
+
+        <RadioButton
+            android:id="@+id/rb_setting_choice_1"
+            style="@style/Nx.Segment"
+            android:background="@drawable/bg_nx_segment_left"
+            android:saveEnabled="false" />
+
+        <RadioButton
+            android:id="@+id/rb_setting_choice_2"
+            style="@style/Nx.Segment"
+            android:background="@drawable/bg_nx_segment_mid"
+            android:saveEnabled="false" />
+
+        <RadioButton
+            android:id="@+id/rb_setting_choice_3"
+            style="@style/Nx.Segment"
+            android:background="@drawable/bg_nx_segment_right"
+            android:saveEnabled="false" />
+    </RadioGroup>
 
     <TextView
         android:id="@+id/tv_setting_status"

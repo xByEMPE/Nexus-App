@@ -1,6 +1,8 @@
 package mx.com.nexusio.fly.drone.settings
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import mx.com.nexusio.fly.drone.onestop.AvoidanceDirection
 
@@ -44,7 +46,9 @@ class DroneSettingsController(
         }
         val invalid = Check.Rejected("Valor no válido")
         return when (field) {
-            Field.HEIGHT_LIMIT -> (value as? Int)?.let { SettingsRules.heightLimit(it, intRanges[field], cur(Field.RTH_HEIGHT) as? Int) } ?: invalid
+            Field.HEIGHT_LIMIT -> (value as? Int)?.let {
+                SettingsRules.heightLimit(it, intRanges[field], cur(Field.RTH_HEIGHT) as? Int, cur(Field.HEIGHT_LIMIT) as? Int)
+            } ?: invalid
             Field.RTH_HEIGHT -> (value as? Int)?.let { SettingsRules.rthHeight(it, intRanges[field], cur(Field.HEIGHT_LIMIT) as? Int) } ?: invalid
             Field.DISTANCE_LIMIT -> (value as? Int)?.let { SettingsRules.distanceLimit(it, intRanges[field]) } ?: invalid
             Field.BATTERY_LOW -> {
@@ -64,7 +68,14 @@ class DroneSettingsController(
         }
     }
 
-    suspend fun apply(field: Field, value: Any): FieldState {
+    /**
+     * Escribe, (para BRAKE) activa las 3 direcciones y relee. Corre sin cancelación: si quien llama se cancela a mitad
+     * (p. ej. se cierra la pantalla), la secuencia termina igual para no dejar la evasión a medias. Los tiempos de espera
+     * la siguen acotando.
+     */
+    suspend fun apply(field: Field, value: Any): FieldState = withContext(NonCancellable) { applyNow(field, value) }
+
+    private suspend fun applyNow(field: Field, value: Any): FieldState {
         try {
             withTimeoutOrNull(timeoutMs) { port.write(field, value); true } ?: return FieldState.Error(NO_RESPONSE, null)
         } catch (e: CancellationException) {

@@ -272,7 +272,9 @@
     <string name="settings_home_rc_hint">Posición GPS del control</string>
     <string name="settings_home_saved_aircraft">Origen fijado en la posición del dron ✓</string>
     <string name="settings_home_saved_rc">Origen fijado en la posición del control ✓</string>
-    <string name="settings_home_rc_unavailable">El control no tiene posición GPS válida</string>
+    <string name="settings_home_rc_unavailable">Este control no tiene GPS</string>
+    <string name="settings_home_rc_no_fix">El control aún no tiene GPS; inténtalo en unos segundos</string>
+    <string name="settings_not_ready">No se envió: el dron no está listo</string>
     <string name="settings_no_response">El dron no respondió</string>
     <string name="settings_drone_error">Error del dron</string>
 

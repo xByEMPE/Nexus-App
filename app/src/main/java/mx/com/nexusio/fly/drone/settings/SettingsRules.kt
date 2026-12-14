@@ -9,14 +9,21 @@ sealed interface Check {
 object SettingsRules {
     const val PERMIT_HEIGHT_M = 120
 
-    fun heightLimit(value: Int, range: IntRange?, currentRth: Int?): Check {
+    /**
+     * El aviso de permiso se muestra una vez, al pasar de 120 m: solo si el valor nuevo supera 120 m y la altura máxima
+     * actual del dron no los superaba (o no se conoce). Quien ya vuela sobre 120 m con permiso no lo vuelve a ver.
+     */
+    fun crossesPermitHeight(value: Int, currentLimit: Int?): Boolean =
+        value > PERMIT_HEIGHT_M && (currentLimit == null || currentLimit <= PERMIT_HEIGHT_M)
+
+    fun heightLimit(value: Int, range: IntRange?, currentRth: Int?, currentLimit: Int? = null): Check {
         if (range != null && value !in range) {
             return Check.Rejected("Fuera del rango del dron: ${range.first}–${range.last} m")
         }
         if (currentRth != null && value < currentRth) {
             return Check.Rejected("La altura máxima no puede quedar por debajo de la altura de regreso ($currentRth m)")
         }
-        if (value > PERMIT_HEIGHT_M) return Check.NeedsPermitConfirm
+        if (crossesPermitHeight(value, currentLimit)) return Check.NeedsPermitConfirm
         return Check.Ok
     }
 

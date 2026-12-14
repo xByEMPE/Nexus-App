@@ -119,14 +119,36 @@ class DjiDroneSettingsPort : DroneSettingsPort {
     }
 
     override suspend fun setHomeToController() {
-        val info = readKey(KeyTools.createKey(RemoteControllerKey.KeyRcGPSInfo))
+        val info = when (val r = readKeyOrError(KeyTools.createKey(RemoteControllerKey.KeyRcGPSInfo))) {
+            is KeyRead.Ok -> r.value
+            is KeyRead.Failed -> {
+                if (RcGpsRules.isUnsupportedError(r.error.errorCode())) {
+                    throw UnsupportedOperationException("El control no tiene GPS")
+                }
+                // Control desconectado, ocupado o sin respuesta: pasajero.
+                throw RcGpsNoFixException()
+            }
+        }
         val loc = info?.location
         val lat = loc?.latitude
         val lon = loc?.longitude
-        if (info == null || lat == null || lon == null || info.isValid == false || (lat == 0.0 && lon == 0.0)) {
-            throw UnsupportedOperationException("El control no tiene posición GPS válida")
+        if (info == null || lat == null || lon == null || !RcGpsRules.hasFix(info.isValid, lat, lon)) {
+            throw RcGpsNoFixException()
         }
         writeKey(KeyTools.createKey(FlightControllerKey.KeyHomeLocation), LocationCoordinate2D(lat, lon))
+    }
+
+    private sealed interface KeyRead<out T> {
+        class Ok<T>(val value: T?) : KeyRead<T>
+        class Failed(val error: IDJIError) : KeyRead<Nothing>
+    }
+
+    /** Como [readKey], pero conserva el error de DJI para distinguir «clave no soportada» de un fallo pasajero. */
+    private suspend fun <T> readKeyOrError(key: DJIKey<T>): KeyRead<T> = suspendCancellableCoroutine { cont ->
+        KeyManager.getInstance().getValue(key, object : CommonCallbacks.CompletionCallbackWithParam<T> {
+            override fun onSuccess(t: T) { if (cont.isActive) cont.resume(KeyRead.Ok(t)) }
+            override fun onFailure(error: IDJIError) { if (cont.isActive) cont.resume(KeyRead.Failed(error)) }
+        })
     }
 
     private suspend fun <T> readKey(key: DJIKey<T>): T? = suspendCancellableCoroutine { cont ->

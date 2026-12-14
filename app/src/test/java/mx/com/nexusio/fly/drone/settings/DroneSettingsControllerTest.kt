@@ -1,6 +1,8 @@
 package mx.com.nexusio.fly.drone.settings
 
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mx.com.nexusio.fly.drone.onestop.AvoidanceDirection
 import org.junit.Assert.assertEquals
@@ -17,10 +19,12 @@ class DroneSettingsControllerTest {
         var readNullAfterWrite = false
         var hang = false
         var enableError: Exception? = null
+        var stepDelayMs = 0L
 
         override suspend fun read(field: Field): Any? { if (hang) awaitCancellation(); return values[field] }
         override suspend fun write(field: Field, value: Any) {
             if (hang) awaitCancellation()
+            if (stepDelayMs > 0) delay(stepDelayMs)
             writeError?.let { throw it }
             writes += field to value
             val c = clampTo
@@ -30,6 +34,7 @@ class DroneSettingsControllerTest {
         override suspend fun intRange(field: Field): IntRange? = null
         override suspend fun doubleRange(field: Field): ClosedFloatingPointRange<Double>? = null
         override suspend fun setAvoidanceEnabled(direction: AvoidanceDirection, enabled: Boolean) {
+            if (stepDelayMs > 0) delay(stepDelayMs)
             enableError?.let { throw it }
             enabledWrites += direction to enabled
         }
@@ -120,5 +125,26 @@ class DroneSettingsControllerTest {
         assertEquals(Check.Ok, c.check(Field.BATTERY_LOW, 40, cur))
         assertTrue(c.check(Field.BATTERY_SERIOUS, 30, cur) is Check.Rejected)
         assertEquals(Check.Ok, c.check(Field.BATTERY_SERIOUS, 10, cur))
+    }
+
+    @Test fun controller_apply_completesWhenCallerCancelled() = runBlocking {
+        val p = FakeSettingsPort().apply { stepDelayMs = 40 }
+        val c = DroneSettingsController(p)
+        val job = launch { c.apply(Field.AVOID_TYPE, "BRAKE") }
+        delay(20) // a media escritura del tipo
+        job.cancel()
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(listOf(Field.AVOID_TYPE to ("BRAKE" as Any)), p.writes)
+        assertEquals(AvoidanceDirection.values().map { it to true }.toSet(), p.enabledWrites.toSet())
+    }
+
+    @Test fun controller_check_permitAskedOnlyWhenCrossing120() {
+        val c = DroneSettingsController(FakeSettingsPort())
+        fun at(limit: Int) = mapOf<Field, FieldState>(Field.HEIGHT_LIMIT to FieldState.Value(limit), Field.RTH_HEIGHT to FieldState.Value(60))
+        assertEquals(Check.NeedsPermitConfirm, c.check(Field.HEIGHT_LIMIT, 150, at(100)))
+        assertEquals(Check.Ok, c.check(Field.HEIGHT_LIMIT, 210, at(150)))
+        assertEquals(Check.NeedsPermitConfirm, c.check(Field.HEIGHT_LIMIT, 150, emptyMap()))
+        assertEquals(Check.Ok, c.check(Field.HEIGHT_LIMIT, 100, at(210)))
     }
 }

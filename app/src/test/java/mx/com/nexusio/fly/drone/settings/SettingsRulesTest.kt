@@ -1,6 +1,7 @@
 package mx.com.nexusio.fly.drone.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,4 +15,10 @@ class SettingsRulesTest {
     @Test fun rules_unknownRange_onlyRelationalChecks() = assertEquals(Check.NeedsPermitConfirm, SettingsRules.heightLimit(300, null, null))
     @Test fun rules_seriousNotBelowLow_rejected() = assertTrue(SettingsRules.batteryThresholds(low = 20, serious = 20) is Check.Rejected)
     @Test fun rules_avoidanceOutOfRange_rejected() = assertTrue(SettingsRules.avoidanceDistance(0.5, 1.0..10.0) is Check.Rejected)
+    @Test fun rules_permit_100to150_asks() = assertTrue(SettingsRules.crossesPermitHeight(150, currentLimit = 100))
+    @Test fun rules_permit_150to210_doesNotAsk() = assertFalse(SettingsRules.crossesPermitHeight(210, currentLimit = 150))
+    @Test fun rules_permit_unknownTo150_asks() = assertTrue(SettingsRules.crossesPermitHeight(150, currentLimit = null))
+    @Test fun rules_permit_210to100_doesNotAsk() = assertFalse(SettingsRules.crossesPermitHeight(100, currentLimit = 210))
+    @Test fun rules_permit_from120Exactly_asks() = assertTrue(SettingsRules.crossesPermitHeight(121, currentLimit = 120))
+    @Test fun rules_heightAlreadyAbovePermit_ok() = assertEquals(Check.Ok, SettingsRules.heightLimit(210, 20..500, currentRth = 60, currentLimit = 150))
 }
