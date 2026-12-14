@@ -1,49 +1,63 @@
 package mx.com.nexusio.fly.drone
 
-import mx.com.nexusio.fly.ui.NexusThemeMode
-import android.widget.TextView
-import android.view.View
-import androidx.core.content.ContextCompat
-import dji.v5.manager.diagnostic.WarningLevel
-import android.annotation.SuppressLint
-import android.content.SharedPreferences
-import android.graphics.Color
+import android.content.res.ColorStateList
 import android.os.Bundle
-import android.util.Log
-import android.widget.*
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.TextView
+import android.widget.Toast
+import androidx.annotation.ColorRes
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.slider.RangeSlider
-import android.widget.Button
-import android.widget.Toast
-import android.content.res.ColorStateList
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
-
-// Imports HMS
+import com.google.android.material.switchmaterial.SwitchMaterial
+import com.google.android.material.tabs.TabLayout
+import dji.sdk.keyvalue.key.FlightControllerKey
+import dji.sdk.keyvalue.key.KeyTools
+import dji.v5.manager.KeyManager
 import dji.v5.manager.diagnostic.DJIDeviceHealthInfo
 import dji.v5.manager.diagnostic.DJIDeviceHealthInfoChangeListener
 import dji.v5.manager.diagnostic.DeviceHealthManager
-
-// IMPORTS MSDK V5
-import dji.sdk.keyvalue.key.FlightControllerKey
-import dji.sdk.keyvalue.key.KeyTools
-import dji.sdk.keyvalue.value.common.LocationCoordinate2D
-import dji.v5.common.callback.CommonCallbacks
-import dji.v5.common.error.IDJIError
-import dji.v5.manager.KeyManager
+import dji.v5.manager.diagnostic.WarningLevel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import mx.com.nexusio.fly.BuildConfig
 import mx.com.nexusio.fly.R
+import mx.com.nexusio.fly.drone.settings.Check
+import mx.com.nexusio.fly.drone.settings.DjiDroneSettingsPort
+import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
+import mx.com.nexusio.fly.drone.settings.DroneSettingsController
+import mx.com.nexusio.fly.drone.settings.Field
+import mx.com.nexusio.fly.drone.settings.FieldState
+import mx.com.nexusio.fly.drone.settings.ParsedInput
+import mx.com.nexusio.fly.drone.settings.RestoreOutcome
+import mx.com.nexusio.fly.drone.settings.SettingsInput
+import mx.com.nexusio.fly.ui.NexusThemeMode
 import mx.com.nexusio.fly.ui.UpdateManager
-import dji.sdk.keyvalue.key.DJIKeyInfo
-import dji.sdk.keyvalue.value.common.LocationCoordinate3D
 
-@SuppressLint("SetTextI18n")
+/**
+ * Ajustes de aeronave por secciones. Lee los ajustes del dron al abrir y al conectarse, y escribe solo cuando el piloto
+ * pulsa «Aplicar» (con validación y lectura de vuelta). Al abrir no se escribe nada, salvo una restauración de misión
+ * pendiente con el dron en tierra.
+ */
 class AircraftSettingsActivity : AppCompatActivity() {
 
-    // Persistencia
-    private lateinit var prefs: SharedPreferences
-
-    // Variables HMS
+    // ==========================================
+    // Estado del dron (HMS)
+    // ==========================================
     private val propulsionErrors = mutableListOf<DJIDeviceHealthInfo>()
     private val avionicaErrors = mutableListOf<DJIDeviceHealthInfo>()
     private val posicionamientoErrors = mutableListOf<DJIDeviceHealthInfo>()
@@ -59,15 +73,72 @@ class AircraftSettingsActivity : AppCompatActivity() {
         runOnUiThread { procesarDiagnosticoDelDron(infos) }
     }
 
+    // ==========================================
+    // Ajustes del dron
+    // ==========================================
+    private enum class Kind { INT, DOUBLE, SWITCH, CHOICE }
+
+    private class Choice(val value: String, @StringRes val label: Int)
+
+    private class RowSpec(
+        val field: Field,
+        @StringRes val title: Int,
+        val kind: Kind,
+        @StringRes val unit: Int? = null,
+        @StringRes val note: Int? = null,
+        val choices: List<Choice> = emptyList(),
+    )
+
+    private class Message(val text: String, @ColorRes val color: Int)
+
+    private class SettingRow(val spec: RowSpec, val root: View) {
+        val note: TextView = root.findViewById(R.id.tv_setting_note)
+        val edit: EditText = root.findViewById(R.id.et_setting_value)
+        val unit: TextView = root.findViewById(R.id.tv_setting_unit)
+        val switch: SwitchMaterial = root.findViewById(R.id.sw_setting_value)
+        val group: RadioGroup = root.findViewById(R.id.rg_setting_choice)
+        val radios: List<RadioButton> = listOf(
+            root.findViewById(R.id.rb_setting_choice_1),
+            root.findViewById(R.id.rb_setting_choice_2),
+            root.findViewById(R.id.rb_setting_choice_3),
+        )
+        val apply: MaterialButton = root.findViewById(R.id.btn_setting_apply)
+        val status: TextView = root.findViewById(R.id.tv_setting_status)
+
+        /** Último estado del dron para esta fila (null = aún no leído). */
+        var state: FieldState? = null
+
+        /** Mensaje pasajero (entrada no válida, rechazo, enviando) que tapa al del estado. */
+        var message: Message? = null
+    }
+
+    private val port = DjiDroneSettingsPort()
+    private val controller = DroneSettingsController(port)
+    private val rows = LinkedHashMap<Field, SettingRow>()
+
+    /** Estado conocido de cada ajuste para las validaciones cruzadas (un fallo sin valor no borra el último). */
+    private val known = HashMap<Field, FieldState>()
+    private val applying = HashSet<Field>()
+
+    private var droneConnected = false
+    private var loading = false
+    private var reloadRequested = false
+    private var homeBusy = false
+
+    /** Dueño propio de la escucha de conexión: la de salud (onResume/onPause) usa `this`. */
+    private val connectionListenOwner = Any()
+
+    private lateinit var sections: List<View>
+    private lateinit var tabs: TabLayout
+
     override fun onCreate(savedInstanceState: Bundle?) {
         NexusThemeMode.apply(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_aircraft_settings)
 
-        prefs = getSharedPreferences("Nexus_Safety_Prefs", MODE_PRIVATE)
-
         findViewById<View>(R.id.btn_settings_back).setOnClickListener { finish() }
-        findViewById<TextView>(R.id.tv_settings_app_version).text = "Aplicación · v${BuildConfig.VERSION_NAME}"
+
+        configurarSecciones(savedInstanceState?.getInt(STATE_TAB) ?: 0)
 
         configurarClickTarjeta(R.id.card_propulsion, "Propulsion", propulsionErrors)
         configurarClickTarjeta(R.id.card_avionica, "Avionica", avionicaErrors)
@@ -77,30 +148,421 @@ class AircraftSettingsActivity : AppCompatActivity() {
         configurarClickTarjeta(R.id.card_transmision, "Transmision", transmisionErrors)
         configurarClickTarjeta(R.id.card_camara, "Camara", camaraErrors)
 
-        configurarSpinners()
-        configurarBotonesDeAjuste()
-        configurarSlidersSensores()
+        construirFilas()
         configurarPuntoDeOrigen()
+        configurarAplicacion()
 
-        // Cargar valores guardados o aplicar defaults
-        cargarYEnviarConfiguracion()
+        escucharConexionDelDron()
+    }
 
-        val btnCheckUpdates = findViewById<Button>(R.id.btn_check_updates)
-        btnCheckUpdates.setOnClickListener {
-            Toast.makeText(this, "Buscando actualizaciones...", Toast.LENGTH_SHORT).show()
-            // Le pasamos 'true' al final para que nos dé respuesta visual
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_TAB, tabs.selectedTabPosition)
+    }
+
+    override fun onDestroy() {
+        try { KeyManager.getInstance().cancelListen(connectionListenOwner) } catch (_: Exception) { }
+        super.onDestroy()
+    }
+
+    // ==========================================
+    // SECCIONES
+    // ==========================================
+    private fun configurarSecciones(inicial: Int) {
+        tabs = findViewById(R.id.tabs_settings)
+        sections = listOf(
+            findViewById(R.id.section_status),
+            findViewById(R.id.section_flight),
+            findViewById(R.id.section_safety),
+            findViewById(R.id.section_home),
+            findViewById(R.id.section_app),
+        )
+        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) = mostrarSeccion(tab.position)
+            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+            override fun onTabReselected(tab: TabLayout.Tab) = Unit
+        })
+        val index = inicial.coerceIn(0, sections.lastIndex)
+        tabs.getTabAt(index)?.select()
+        mostrarSeccion(index)
+    }
+
+    private fun mostrarSeccion(index: Int) {
+        sections.forEachIndexed { i, v -> v.visibility = if (i == index) View.VISIBLE else View.GONE }
+    }
+
+    // ==========================================
+    // FILAS DE AJUSTES
+    // ==========================================
+    private fun construirFilas() {
+        val failsafe = listOf(
+            Choice("GOHOME", R.string.settings_failsafe_gohome),
+            Choice("HOVER", R.string.settings_failsafe_hover),
+            Choice("LANDING", R.string.settings_failsafe_landing),
+        )
+        val avoidance = listOf(
+            Choice("BRAKE", R.string.settings_avoid_brake),
+            Choice("BYPASS", R.string.settings_avoid_bypass),
+            Choice("CLOSE", R.string.settings_avoid_close),
+        )
+        val m = R.string.settings_unit_m
+        val pct = R.string.settings_unit_pct
+        val grupos = listOf(
+            R.id.layout_rows_limits to listOf(
+                RowSpec(Field.HEIGHT_LIMIT, R.string.settings_height_limit, Kind.INT, m, R.string.settings_note_limits),
+                RowSpec(Field.DISTANCE_LIMIT_ENABLED, R.string.settings_distance_limit_enabled, Kind.SWITCH),
+                RowSpec(Field.DISTANCE_LIMIT, R.string.settings_distance_limit, Kind.INT, m, R.string.settings_note_limits),
+            ),
+            R.id.layout_rows_rth to listOf(
+                RowSpec(Field.RTH_HEIGHT, R.string.settings_rth_height, Kind.INT, m, R.string.settings_note_rth),
+            ),
+            R.id.layout_rows_failsafe to listOf(
+                RowSpec(Field.FAILSAFE, R.string.settings_failsafe, Kind.CHOICE, note = R.string.settings_note_failsafe, choices = failsafe),
+            ),
+            R.id.layout_rows_avoidance to listOf(
+                RowSpec(Field.AVOID_TYPE, R.string.settings_avoid_type, Kind.CHOICE, note = R.string.settings_note_avoidance, choices = avoidance),
+            ),
+            R.id.layout_rows_avoid_distances to listOf(
+                RowSpec(Field.AVOID_H_BRAKE, R.string.settings_avoid_h_brake, Kind.DOUBLE, m),
+                RowSpec(Field.AVOID_H_WARN, R.string.settings_avoid_h_warn, Kind.DOUBLE, m),
+                RowSpec(Field.AVOID_UP_BRAKE, R.string.settings_avoid_up_brake, Kind.DOUBLE, m),
+                RowSpec(Field.AVOID_UP_WARN, R.string.settings_avoid_up_warn, Kind.DOUBLE, m),
+                RowSpec(Field.AVOID_DOWN_BRAKE, R.string.settings_avoid_down_brake, Kind.DOUBLE, m),
+                RowSpec(Field.AVOID_DOWN_WARN, R.string.settings_avoid_down_warn, Kind.DOUBLE, m),
+            ),
+            R.id.layout_rows_battery to listOf(
+                RowSpec(Field.BATTERY_LOW, R.string.settings_battery_low, Kind.INT, pct),
+                RowSpec(Field.BATTERY_SERIOUS, R.string.settings_battery_serious, Kind.INT, pct),
+            ),
+        )
+        val inflater = LayoutInflater.from(this)
+        for ((containerId, specs) in grupos) {
+            val container = findViewById<ViewGroup>(containerId)
+            for (spec in specs) {
+                val view = inflater.inflate(R.layout.view_nx_setting_row, container, false)
+                container.addView(view)
+                val row = SettingRow(spec, view)
+                prepararFila(row)
+                rows[spec.field] = row
+                pintarFila(row)
+            }
+        }
+    }
+
+    private fun prepararFila(row: SettingRow) {
+        val spec = row.spec
+        row.root.findViewById<TextView>(R.id.tv_setting_title).setText(spec.title)
+        spec.note?.let { row.note.setText(it); row.note.visibility = View.VISIBLE }
+        when (spec.kind) {
+            Kind.INT, Kind.DOUBLE -> {
+                row.edit.visibility = View.VISIBLE
+                row.edit.inputType = if (spec.kind == Kind.DOUBLE) {
+                    android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                } else {
+                    android.text.InputType.TYPE_CLASS_NUMBER
+                }
+                spec.unit?.let { row.unit.setText(it); row.unit.visibility = View.VISIBLE }
+            }
+            Kind.SWITCH -> {
+                row.switch.visibility = View.VISIBLE
+                row.switch.setOnCheckedChangeListener { _, on -> row.switch.setText(if (on) R.string.settings_on else R.string.settings_off) }
+                row.switch.setText(R.string.settings_off)
+            }
+            Kind.CHOICE -> {
+                row.group.visibility = View.VISIBLE
+                row.radios.forEachIndexed { i, rb -> rb.setText(spec.choices[i].label) }
+            }
+        }
+        row.apply.setOnClickListener { aplicar(row) }
+    }
+
+    /** Pone en el campo el valor que tiene el dron. */
+    private fun llenarCampo(row: SettingRow, value: Any?) {
+        if (value == null) return
+        when (row.spec.kind) {
+            Kind.INT, Kind.DOUBLE -> row.edit.setText(SettingsInput.format(value))
+            Kind.SWITCH -> (value as? Boolean)?.let { row.switch.isChecked = it }
+            Kind.CHOICE -> {
+                val i = row.spec.choices.indexOfFirst { it.value == value }
+                if (i >= 0) row.group.check(row.radios[i].id) else row.group.clearCheck()
+            }
+        }
+    }
+
+    /** Texto de un valor del dron para el estado de la fila: «500 m», «Mantener posición», «Activado». */
+    private fun textoDeValor(row: SettingRow, value: Any): String = when (row.spec.kind) {
+        Kind.INT, Kind.DOUBLE -> SettingsInput.format(value) + (row.spec.unit?.let { " " + getString(it) } ?: "")
+        Kind.SWITCH -> getString(if (value == true) R.string.settings_on else R.string.settings_off)
+        Kind.CHOICE -> row.spec.choices.firstOrNull { it.value == value }?.let { getString(it.label) } ?: value.toString()
+    }
+
+    private fun pintarFila(row: SettingRow) {
+        val state = row.state
+        val (text, color) = row.message?.let { it.text to it.color } ?: when (state) {
+            null -> null to R.color.nx_fg_muted
+            FieldState.Unavailable -> getString(R.string.settings_status_unavailable) to R.color.nx_fg_muted
+            is FieldState.Value -> getString(R.string.settings_status_current, textoDeValor(row, state.v)) to R.color.nx_fg_muted
+            is FieldState.Saved -> getString(R.string.settings_status_saved) to R.color.nx_telemetry
+            is FieldState.Adjusted -> getString(R.string.settings_status_adjusted, textoDeValor(row, state.drone)) to R.color.nx_caution
+            is FieldState.Error -> state.message to R.color.nx_critical
+        }
+        if (text == null) {
+            row.status.visibility = View.GONE
+        } else {
+            row.status.text = text
+            row.status.setTextColor(ContextCompat.getColor(this, color))
+            row.status.visibility = View.VISIBLE
+        }
+
+        val enabled = droneConnected && !loading && state != null && state != FieldState.Unavailable &&
+            row.spec.field !in applying
+        row.edit.isEnabled = enabled
+        row.switch.isEnabled = enabled
+        row.radios.forEach { it.isEnabled = enabled }
+        row.apply.isEnabled = enabled
+        row.root.alpha = if (enabled || row.spec.field in applying) 1f else 0.55f
+    }
+
+    private fun pintarTodo() {
+        rows.values.forEach { pintarFila(it) }
+        pintarOrigen()
+        pintarAviso()
+    }
+
+    private fun pintarAviso() {
+        val notice = findViewById<View>(R.id.layout_settings_notice)
+        val progress = findViewById<ProgressBar>(R.id.pb_settings_loading)
+        val icon = findViewById<View>(R.id.iv_settings_notice)
+        val text = findViewById<TextView>(R.id.tv_settings_notice)
+        when {
+            !droneConnected -> {
+                notice.visibility = View.VISIBLE
+                progress.visibility = View.GONE
+                icon.visibility = View.VISIBLE
+                text.setText(R.string.settings_notice_disconnected)
+            }
+            loading -> {
+                notice.visibility = View.VISIBLE
+                progress.visibility = View.VISIBLE
+                icon.visibility = View.GONE
+                text.setText(R.string.settings_notice_loading)
+            }
+            else -> notice.visibility = View.GONE
+        }
+    }
+
+    // ==========================================
+    // CONEXIÓN, RESTAURACIÓN Y LECTURA
+    // ==========================================
+    private fun escucharConexionDelDron() {
+        val key = KeyTools.createKey(FlightControllerKey.KeyConnection)
+        try {
+            KeyManager.getInstance().listen(key, connectionListenOwner) { _, conectado ->
+                runOnUiThread { alCambiarConexion(conectado == true) }
+            }
+        } catch (_: Exception) { }
+        val ahora = try { KeyManager.getInstance().getValue(key) == true } catch (_: Exception) { false }
+        droneConnected = ahora
+        if (ahora) cargarAjustes() else pintarTodo()
+    }
+
+    private fun alCambiarConexion(conectado: Boolean) {
+        if (isFinishing || isDestroyed) return
+        val antes = droneConnected
+        droneConnected = conectado
+        if (conectado && !antes) cargarAjustes() else pintarTodo()
+    }
+
+    /** Restauración pendiente (solo en tierra y al mismo dron) y luego lectura de todos los ajustes. Una a la vez. */
+    private fun cargarAjustes() {
+        if (isFinishing || isDestroyed) return
+        if (loading) {
+            reloadRequested = true
+            return
+        }
+        loading = true
+        reloadRequested = false
+        pintarTodo()
+        val restorer = DroneRestoreProvider.restorer(applicationContext)
+        lifecycleScope.launch {
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    try {
+                        restorer.restoreIfLanded()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+                when (outcome) {
+                    RestoreOutcome.APPLIED -> toast(getString(R.string.main_drone_restore_applied))
+                    RestoreOutcome.PARTIAL -> toast(getString(R.string.main_drone_restore_partial))
+                    else -> Unit
+                }
+                val leidos = controller.loadAll()
+                // Si el dron se desconectó a media lectura, lo leído no vale («No disponible» sería falso): se
+                // conserva lo anterior y la reconexión vuelve a leer.
+                if (!droneConnected) return@launch
+                known.clear()
+                known.putAll(leidos)
+                for ((field, state) in leidos) {
+                    val row = rows[field] ?: continue
+                    row.state = state
+                    row.message = null
+                    llenarCampo(row, SettingsInput.valueOf(state))
+                }
+            } finally {
+                loading = false
+                if (!isDestroyed) pintarTodo()
+            }
+            if (reloadRequested && droneConnected) cargarAjustes()
+        }
+    }
+
+    // ==========================================
+    // APLICAR
+    // ==========================================
+    private fun aplicar(row: SettingRow) {
+        val field = row.spec.field
+        if (!droneConnected || loading || field in applying) return
+        val value: Any = when (row.spec.kind) {
+            Kind.INT, Kind.DOUBLE -> when (val p = SettingsInput.parseNumber(field, row.edit.text.toString())) {
+                is ParsedInput.Ok -> p.value
+                is ParsedInput.Invalid -> {
+                    val res = when (p.reason) {
+                        ParsedInput.Reason.EMPTY -> R.string.settings_input_empty
+                        ParsedInput.Reason.NOT_INTEGER -> R.string.settings_input_not_integer
+                        ParsedInput.Reason.NOT_NUMBER -> R.string.settings_input_not_number
+                    }
+                    mostrarMensaje(row, getString(res), R.color.nx_critical)
+                    return
+                }
+            }
+            Kind.SWITCH -> row.switch.isChecked
+            Kind.CHOICE -> {
+                val i = row.radios.indexOfFirst { it.id == row.group.checkedRadioButtonId }
+                if (i < 0) {
+                    mostrarMensaje(row, getString(R.string.settings_input_pick), R.color.nx_critical)
+                    return
+                }
+                row.spec.choices[i].value
+            }
+        }
+        when (val check = controller.check(field, value, known)) {
+            Check.Ok -> enviar(row, value)
+            is Check.Rejected -> mostrarMensaje(row, check.reason, R.color.nx_critical)
+            Check.NeedsPermitConfirm -> AlertDialog.Builder(this)
+                .setMessage(R.string.settings_permit_confirm)
+                .setPositiveButton(R.string.settings_permit_continue) { _, _ -> enviar(row, value) }
+                .setNegativeButton(R.string.settings_cancel, null)
+                .show()
+        }
+    }
+
+    private fun mostrarMensaje(row: SettingRow, text: String, @ColorRes color: Int) {
+        row.message = Message(text, color)
+        pintarFila(row)
+    }
+
+    private fun enviar(row: SettingRow, value: Any) {
+        val field = row.spec.field
+        if (!droneConnected || loading || field in applying) return
+        applying += field
+        row.message = Message(getString(R.string.settings_status_sending), R.color.nx_fg_muted)
+        pintarFila(row)
+        lifecycleScope.launch {
+            val result = try {
+                controller.apply(field, value)
+            } finally {
+                applying -= field
+            }
+            known[field] = SettingsInput.known(known[field], result)
+            row.state = result
+            row.message = null
+            if (result is FieldState.Saved || result is FieldState.Adjusted) llenarCampo(row, SettingsInput.valueOf(result))
+            pintarFila(row)
+        }
+    }
+
+    // ==========================================
+    // PUNTO DE ORIGEN
+    // ==========================================
+    private var homeMessage: Message? = null
+
+    private fun configurarPuntoDeOrigen() {
+        findViewById<Button>(R.id.btn_home_to_drone).setOnClickListener { fijarOrigen(enControl = false) }
+        findViewById<Button>(R.id.btn_home_to_rc).setOnClickListener { fijarOrigen(enControl = true) }
+    }
+
+    private fun fijarOrigen(enControl: Boolean) {
+        if (!droneConnected || loading || homeBusy) return
+        homeBusy = true
+        homeMessage = Message(getString(R.string.settings_status_sending), R.color.nx_fg_muted)
+        pintarOrigen()
+        lifecycleScope.launch {
+            val msg = try {
+                val ok = withTimeoutOrNull(HOME_TIMEOUT_MS) {
+                    if (enControl) port.setHomeToController() else port.setHomeToAircraft()
+                    true
+                }
+                if (ok == null) {
+                    Message(getString(R.string.settings_no_response), R.color.nx_critical)
+                } else {
+                    val res = if (enControl) R.string.settings_home_saved_rc else R.string.settings_home_saved_aircraft
+                    Message(getString(res), R.color.nx_telemetry)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UnsupportedOperationException) {
+                // El control no tiene GPS utilizable: la opción no sirve en este equipo.
+                findViewById<View>(R.id.layout_home_rc).visibility = View.GONE
+                Message(getString(R.string.settings_home_rc_unavailable), R.color.nx_caution)
+            } catch (e: Exception) {
+                Message(e.message?.takeIf { it.isNotBlank() } ?: getString(R.string.settings_drone_error), R.color.nx_critical)
+            } finally {
+                homeBusy = false
+            }
+            homeMessage = msg
+            pintarOrigen()
+        }
+    }
+
+    private fun pintarOrigen() {
+        val enabled = droneConnected && !loading && !homeBusy
+        findViewById<View>(R.id.btn_home_to_drone).isEnabled = enabled
+        findViewById<View>(R.id.btn_home_to_rc).isEnabled = enabled
+        findViewById<View>(R.id.layout_home_card).alpha = if (droneConnected && !loading) 1f else 0.55f
+        val status = findViewById<TextView>(R.id.tv_home_status)
+        val m = homeMessage
+        if (m == null) {
+            status.visibility = View.GONE
+        } else {
+            status.text = m.text
+            status.setTextColor(ContextCompat.getColor(this, m.color))
+            status.visibility = View.VISIBLE
+        }
+    }
+
+    // ==========================================
+    // APLICACIÓN
+    // ==========================================
+    private fun configurarAplicacion() {
+        findViewById<TextView>(R.id.tv_settings_app_version).text =
+            getString(R.string.settings_app_version, BuildConfig.VERSION_NAME)
+
+        findViewById<Button>(R.id.btn_check_updates).setOnClickListener {
+            toast(getString(R.string.settings_checking_updates))
+            // 'true': respuesta visual aunque no haya actualización
             UpdateManager(this).checkForUpdates(BuildConfig.VERSION_CODE, true)
         }
-        // ... (Tu código actual del botón btn_check_updates) ...
 
-        // CARGAR HISTORIAL DE VERSIONES
         val historyContainer = findViewById<LinearLayout>(R.id.layout_version_history)
         val updateManager = UpdateManager(this)
-
         updateManager.fetchVersionHistory { jsonArray ->
             if (jsonArray == null || jsonArray.length() == 0) {
                 val tvEmpty = TextView(this).apply {
-                    text = "No hay versiones anteriores disponibles."
+                    setText(R.string.settings_no_versions)
                     setTextColor(ContextCompat.getColor(this@AircraftSettingsActivity, R.color.nx_fg_muted))
                     setPadding(0, 16, 0, 16)
                 }
@@ -108,7 +570,7 @@ class AircraftSettingsActivity : AppCompatActivity() {
                 return@fetchVersionHistory
             }
 
-            // Construimos un botón por cada versión en la base de datos
+            // Un botón por cada versión publicada
             for (i in 0 until jsonArray.length()) {
                 val item = jsonArray.getJSONObject(i)
                 val vCode = item.getInt("version_code")
@@ -116,9 +578,8 @@ class AircraftSettingsActivity : AppCompatActivity() {
                 val apkUrl = item.getString("apk_url")
 
                 val btnVersion = MaterialButton(this).apply {
-                    text = "Versión $vName (Instalar)"
+                    text = getString(R.string.settings_install_version, vName)
                     isAllCaps = false
-                    // Estilo de botón secundario (Gris con letras oscuras)
                     backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this@AircraftSettingsActivity, R.color.nx_surface_raised))
                     strokeColor = ColorStateList.valueOf(ContextCompat.getColor(this@AircraftSettingsActivity, R.color.nx_border_strong))
                     strokeWidth = (resources.displayMetrics.density).toInt().coerceAtLeast(1)
@@ -130,10 +591,8 @@ class AircraftSettingsActivity : AppCompatActivity() {
                     ).apply {
                         setMargins(0, 8, 0, 8)
                     }
-
-                    // Al presionar, descargará específicamente esta versión
+                    // Descarga esta versión con el proceso de actualización de la app
                     setOnClickListener {
-                        // Usamos la función inteligente en lugar de descarga directa
                         updateManager.iniciarProcesoDeActualizacion(apkUrl, "nexusapp_v$vCode.apk", vName)
                     }
                 }
@@ -143,117 +602,8 @@ class AircraftSettingsActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // PERSISTENCIA Y CARGA
+    // HMS
     // ==========================================
-    private fun cargarYEnviarConfiguracion() {
-        val maxHeight = prefs.getInt("max_height", 200)
-        val rthHeight = prefs.getInt("rth_height", 220)
-        val maxRadius = prefs.getInt("max_radius", 120)
-
-        // Actualizar UI
-        findViewById<EditText>(R.id.et_max_height).setText(maxHeight.toString())
-        findViewById<EditText>(R.id.et_rth_height).setText(rthHeight.toString())
-        findViewById<EditText>(R.id.et_max_radius).setText(maxRadius.toString())
-
-        // Enviar al dron de inmediato
-        enviarParametroAlDron(FlightControllerKey.KeyHeightLimit, maxHeight, "Altura Maxima")
-        enviarParametroAlDron(FlightControllerKey.KeyGoHomeHeight, rthHeight, "Altura RTH")
-
-        // El limite de distancia requiere activar el switch y luego el valor
-        val enableRadiusKey = KeyTools.createKey(FlightControllerKey.KeyDistanceLimitEnabled)
-        KeyManager.getInstance().setValue(enableRadiusKey, true, null)
-        enviarParametroAlDron(FlightControllerKey.KeyDistanceLimit, maxRadius, "Distancia Maxima")
-    }
-
-    // AQUI ESTABA EL ERROR DE TIPO: Cambiamos DJIKey por DJIKeyInfo
-    private fun enviarParametroAlDron(keyInfo: DJIKeyInfo<Int>, valor: Int, nombre: String) {
-        val key = KeyTools.createKey(keyInfo)
-        KeyManager.getInstance().setValue(key, valor, object : CommonCallbacks.CompletionCallback {
-            override fun onSuccess() { Log.d("NEXUS_SETTINGS", "$nombre OK: $valor") }
-            override fun onFailure(error: IDJIError) {
-                Log.e("NEXUS_SETTINGS", "Error en $nombre: ${error.description()}")
-            }
-        })
-    }
-
-    private fun configurarBotonesDeAjuste() {
-        findViewById<Button>(R.id.btn_set_max_height).setOnClickListener {
-            val input = findViewById<EditText>(R.id.et_max_height).text.toString()
-            if (input.isNotEmpty()) {
-                val valor = input.toInt()
-                prefs.edit().putInt("max_height", valor).apply() // GUARDAR
-                enviarParametroAlDron(FlightControllerKey.KeyHeightLimit, valor, "Altura Maxima")
-                mostrarToast("Altura Maxima guardada y aplicada")
-            }
-        }
-
-        findViewById<Button>(R.id.btn_set_rth_height).setOnClickListener {
-            val input = findViewById<EditText>(R.id.et_rth_height).text.toString()
-            if (input.isNotEmpty()) {
-                val valor = input.toInt()
-                prefs.edit().putInt("rth_height", valor).apply() // GUARDAR
-                enviarParametroAlDron(FlightControllerKey.KeyGoHomeHeight, valor, "Altura RTH")
-                mostrarToast("Altura RTH guardada y aplicada")
-            }
-        }
-
-        findViewById<Button>(R.id.btn_set_max_radius).setOnClickListener {
-            val input = findViewById<EditText>(R.id.et_max_radius).text.toString()
-            if (input.isNotEmpty()) {
-                val valor = input.toInt()
-                prefs.edit().putInt("max_radius", valor).apply() // GUARDAR
-
-                val enableRadiusKey = KeyTools.createKey(FlightControllerKey.KeyDistanceLimitEnabled)
-                KeyManager.getInstance().setValue(enableRadiusKey, true, null)
-
-                enviarParametroAlDron(FlightControllerKey.KeyDistanceLimit, valor, "Distancia Maxima")
-                mostrarToast("Distancia Maxima guardada y aplicada")
-            }
-        }
-    }
-
-    // ==========================================
-    // UI Y COMPONENTES (RESTO DEL CÓDIGO)
-    // ==========================================
-
-    private fun configurarSpinners() {
-        val spinnerFailsafe = findViewById<Spinner>(R.id.spinner_failsafe_action)
-        val spinnerAvoidance = findViewById<Spinner>(R.id.spinner_avoidance_action)
-
-        val failsafeOptions = arrayOf("Mantener Posicion (Hover)") // Forzamos solo Hover por seguridad
-        spinnerFailsafe.adapter = ArrayAdapter(this, R.layout.item_nx_spinner, failsafeOptions).apply { setDropDownViewResource(R.layout.item_nx_spinner_dropdown) }
-
-        val avoidanceOptions = arrayOf("Activar Sensores (Brake)")
-        spinnerAvoidance.adapter = ArrayAdapter(this, R.layout.item_nx_spinner, avoidanceOptions).apply { setDropDownViewResource(R.layout.item_nx_spinner_dropdown) }
-    }
-
-    private fun configurarSlidersSensores() {
-        val rangeSlider = findViewById<RangeSlider>(R.id.rs_obstacle_distance)
-        val tvValores = findViewById<TextView>(R.id.tv_slider_values)
-        rangeSlider.values = listOf(3.0f, 15.0f)
-        rangeSlider.addOnChangeListener { slider, _, _ ->
-            val freno = slider.values[0]
-            val alerta = slider.values[1]
-            tvValores.text = "Freno: ${freno.toInt()}m | Alerta: ${alerta.toInt()}m"
-        }
-    }
-
-    private fun configurarPuntoDeOrigen() {
-        findViewById<Button>(R.id.btn_home_to_drone).setOnClickListener {
-            val locKey = KeyTools.createKey(FlightControllerKey.KeyAircraftLocation3D)
-            KeyManager.getInstance().getValue(locKey, object : CommonCallbacks.CompletionCallbackWithParam<LocationCoordinate3D> {
-                override fun onSuccess(aircraftLoc: LocationCoordinate3D?) {
-                    if (aircraftLoc != null && aircraftLoc.latitude != 0.0) {
-                        val homeLoc = LocationCoordinate2D(aircraftLoc.latitude, aircraftLoc.longitude)
-                        KeyManager.getInstance().setValue(KeyTools.createKey(FlightControllerKey.KeyHomeLocation), homeLoc, getCallback("Home fijado"))
-                    }
-                }
-                override fun onFailure(error: IDJIError) { mostrarToast("GPS insuficiente") }
-            })
-        }
-    }
-
-    // HMS Y OTROS METODOS
     override fun onResume() {
         super.onResume()
         try { DeviceHealthManager.getInstance().addDJIDeviceHealthInfoChangeListener(healthListener) } catch (_: Exception) { }
@@ -265,7 +615,9 @@ class AircraftSettingsActivity : AppCompatActivity() {
                 }
             }
         } catch (_: Exception) { }
-        diagnosticoRecibido = KeyManager.getInstance().getValue(KeyTools.createKey(FlightControllerKey.KeyConnection)) == true
+        diagnosticoRecibido = try {
+            KeyManager.getInstance().getValue(KeyTools.createKey(FlightControllerKey.KeyConnection)) == true
+        } catch (_: Exception) { false }
         procesarDiagnosticoDelDron(estadoActualDeSalud())
     }
 
@@ -345,14 +697,12 @@ class AircraftSettingsActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle(titulo).setMessage(mensaje).setPositiveButton("CERRAR", null).show()
     }
 
-    private fun getCallback(nombre: String): CommonCallbacks.CompletionCallback {
-        return object : CommonCallbacks.CompletionCallback {
-            override fun onSuccess() { mostrarToast("$nombre OK") }
-            override fun onFailure(error: IDJIError) { mostrarToast("Error en $nombre") }
-        }
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
-    private fun mostrarToast(msg: String) {
-        runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+    private companion object {
+        const val STATE_TAB = "settings_tab"
+        const val HOME_TIMEOUT_MS = 8_000L
     }
 }

@@ -265,4 +265,11 @@
         <item name="android:textSize">11sp</item>
         <item name="android:drawablePadding">6dp</item>
     </style>
+
+    <!-- Texto de las pestañas (Ajustes de aeronave) -->
+    <style name="Nx.TabText" parent="TextAppearance.MaterialComponents.Button">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0.02</item>
+    </style>
 </resources>

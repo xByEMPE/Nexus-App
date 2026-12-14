@@ -201,4 +201,85 @@
     <string name="onestop_job_fov_fmt">Campo de visión: %1$.1f° x %2$.1f° (diag. %3$.1f°)</string>
     <string name="onestop_error_no_hub">Faltan la altura de buje o el largo de pala. Configure los datos de turbina en la pantalla principal.</string>
     <string name="onestop_error_no_aircraft">No se pudo identificar el dron o la cámara. Abra Configurar y elija el modelo.</string>
+
+    <!-- Ajustes de aeronave -->
+    <string name="settings_title">Ajustes de aeronave</string>
+    <string name="settings_back">Volver</string>
+    <string name="settings_tab_status">Estado del dron</string>
+    <string name="settings_tab_flight">Vuelo</string>
+    <string name="settings_tab_safety">Seguridad</string>
+    <string name="settings_tab_home">Origen</string>
+    <string name="settings_tab_app">Aplicación</string>
+    <string name="settings_notice_disconnected">Conecta el dron para ver y cambiar sus ajustes</string>
+    <string name="settings_notice_loading">Leyendo los ajustes del dron…</string>
+    <string name="settings_apply">Aplicar</string>
+    <string name="settings_cancel">Cancelar</string>
+    <string name="settings_permit_confirm">Volar sobre 120 m requiere permiso de la autoridad. ¿Continuar?</string>
+    <string name="settings_permit_continue">Continuar</string>
+    <string name="settings_status_unavailable">No disponible en este dron</string>
+    <string name="settings_status_current">En el dron: %1$s</string>
+    <string name="settings_status_sending">Enviando al dron…</string>
+    <string name="settings_status_saved">Guardado en el dron ✓</string>
+    <string name="settings_status_adjusted">El dron guardó %1$s</string>
+    <string name="settings_input_empty">Escribe un valor</string>
+    <string name="settings_input_not_integer">Escribe un número entero</string>
+    <string name="settings_input_not_number">Escribe un número (por ejemplo 2.5)</string>
+    <string name="settings_input_pick">Elige una opción</string>
+    <string name="settings_unit_m">m</string>
+    <string name="settings_unit_pct" formatted="false">%</string>
+    <string name="settings_on">Activado</string>
+    <string name="settings_off">Desactivado</string>
+
+    <string name="settings_group_limits">Límites de vuelo</string>
+    <string name="settings_group_rth">Regreso a casa</string>
+    <string name="settings_group_failsafe">Pérdida de señal</string>
+    <string name="settings_group_avoidance">Evasión de obstáculos</string>
+    <string name="settings_group_avoid_distances">Distancias de evasión</string>
+    <string name="settings_group_battery">Batería</string>
+    <string name="settings_group_health">Sistema de gestión sanitaria VANT</string>
+
+    <string name="settings_height_limit">Altura máxima</string>
+    <string name="settings_distance_limit_enabled">Límite de distancia</string>
+    <string name="settings_distance_limit">Distancia máxima</string>
+    <string name="settings_rth_height">Altura de regreso (RTH)</string>
+    <string name="settings_failsafe">Si se pierde la señal del control</string>
+    <string name="settings_failsafe_gohome">Regresar a casa</string>
+    <string name="settings_failsafe_hover">Mantener posición</string>
+    <string name="settings_failsafe_landing">Aterrizar</string>
+    <string name="settings_avoid_type">Al detectar un obstáculo</string>
+    <string name="settings_avoid_brake">Frenar</string>
+    <string name="settings_avoid_bypass">Esquivar</string>
+    <string name="settings_avoid_close">Desactivada</string>
+    <string name="settings_avoid_h_brake">Horizontal · freno</string>
+    <string name="settings_avoid_h_warn">Horizontal · aviso</string>
+    <string name="settings_avoid_up_brake">Arriba · freno</string>
+    <string name="settings_avoid_up_warn">Arriba · aviso</string>
+    <string name="settings_avoid_down_brake">Abajo · freno</string>
+    <string name="settings_avoid_down_warn">Abajo · aviso</string>
+    <string name="settings_battery_low">Aviso de batería baja</string>
+    <string name="settings_battery_serious">Batería crítica</string>
+
+    <string name="settings_note_failsafe">En One Stop: regresa a casa · En Three Stop: mantiene posición</string>
+    <string name="settings_note_avoidance">En One Stop: frena a 3 m · En Three Stop: frena a 2.5 m (siempre activa en misión)</string>
+    <string name="settings_note_rth">En One Stop la ajusta la misión por tramo</string>
+    <string name="settings_note_limits">Las misiones lo suben si la turbina lo necesita y lo restauran al aterrizar</string>
+
+    <string name="settings_home_title">Punto de origen</string>
+    <string name="settings_home_hint">El dron regresa a este punto en RTH y al perder la señal.</string>
+    <string name="settings_home_aircraft">En el dron</string>
+    <string name="settings_home_aircraft_hint">Posición actual del dron</string>
+    <string name="settings_home_rc">En el control</string>
+    <string name="settings_home_rc_hint">Posición GPS del control</string>
+    <string name="settings_home_saved_aircraft">Origen fijado en la posición del dron ✓</string>
+    <string name="settings_home_saved_rc">Origen fijado en la posición del control ✓</string>
+    <string name="settings_home_rc_unavailable">El control no tiene posición GPS válida</string>
+    <string name="settings_no_response">El dron no respondió</string>
+    <string name="settings_drone_error">Error del dron</string>
+
+    <string name="settings_app_version">Aplicación · v%1$s</string>
+    <string name="settings_check_updates">Buscar actualizaciones</string>
+    <string name="settings_checking_updates">Buscando actualizaciones…</string>
+    <string name="settings_version_history">Historial de versiones</string>
+    <string name="settings_no_versions">No hay versiones anteriores disponibles.</string>
+    <string name="settings_install_version">Versión %1$s (Instalar)</string>
 </resources>
