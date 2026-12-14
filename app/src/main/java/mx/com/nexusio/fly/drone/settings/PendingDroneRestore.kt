@@ -131,6 +131,9 @@ interface DroneRestorePort {
     suspend fun write(settingId: String, value: SavedValue)
 }
 
+/** Resultado de [DroneRestorer.manualChange]: lo que devolvió el cambio y si el dron conectado aún tiene algo pendiente. */
+data class ManualChange<T>(val result: T, val pendingLeft: Boolean)
+
 enum class RestoreOutcome { NOTHING, APPLIED, PARTIAL, IN_FLIGHT, OTHER_AIRCRAFT, NO_DRONE, MISSION_ACTIVE }
 
 /**
@@ -151,6 +154,25 @@ class DroneRestorer(
 
     suspend fun restoreIfLanded(): RestoreOutcome = withContext(NonCancellable) {
         coordinator.withLock { restoreLocked() }
+    }
+
+    /**
+     * Un cambio del piloto en Ajustes, bajo el mismo cerrojo que la restauración: hace [change] y, si [succeeded], quita
+     * [ids] de lo pendiente del dron conectado (si no, la restauración pisaría al aterrizar el valor recién elegido).
+     * Sin serial legible no se quita nada. Corre sin cancelación, como la escritura de Ajustes.
+     */
+    suspend fun <T> manualChange(
+        ids: Collection<String>,
+        change: suspend () -> T,
+        succeeded: (T) -> Boolean,
+    ): ManualChange<T> = withContext(NonCancellable) {
+        coordinator.withLock {
+            val result = change()
+            val serial = if (store.isEmpty()) null else droneCall(timeoutMs) { port.aircraftSerial() }?.takeIf { it.isNotEmpty() }
+            if (serial != null && succeeded(result)) store.remove(serial, ids)
+            val left = if (serial != null) store.pending(serial) != null else !store.isEmpty()
+            ManualChange(result, left)
+        }
     }
 
     private suspend fun restoreLocked(): RestoreOutcome {

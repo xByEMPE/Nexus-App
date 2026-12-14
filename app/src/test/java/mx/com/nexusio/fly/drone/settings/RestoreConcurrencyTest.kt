@@ -268,6 +268,59 @@ class RestoreConcurrencyTest {
         assertEquals(1, logs.size)
     }
 
+    // ---------- I2: un cambio del piloto en Ajustes deja de estar pendiente ----------
+
+    @Test
+    fun manualChange_saved_clearsThoseIdsForConnectedAircraftOnly() = runTest {
+        store.recordIfFirst("SN1", fs, ev("GOHOME"))
+        store.recordIfFirst("SN1", SettingIds.RTH_HEIGHT, SavedValue.IntV(60))
+        store.recordIfFirst("SN2", fs, ev("LANDING"))
+        val r = restorer.manualChange(setOf(fs), change = { "ok" }, succeeded = { true })
+        assertEquals(ManualChange("ok", pendingLeft = true), r)
+        assertEquals(listOf(SettingIds.RTH_HEIGHT), store.pending("SN1")?.entries?.map { it.first })
+        assertEquals(listOf(fs to ev("LANDING")), store.pending("SN2")?.entries)
+        val r2 = restorer.manualChange(setOf(SettingIds.RTH_HEIGHT), change = { 1 }, succeeded = { true })
+        assertFalse(r2.pendingLeft)
+        assertNull(store.pending("SN1"))
+    }
+
+    @Test
+    fun manualChange_failed_keepsPending() = runTest {
+        store.recordIfFirst("SN1", fs, ev("GOHOME"))
+        val r = restorer.manualChange(setOf(fs), change = { "error" }, succeeded = { false })
+        assertTrue(r.pendingLeft)
+        assertEquals(listOf(fs to ev("GOHOME")), store.pending("SN1")?.entries)
+    }
+
+    @Test
+    fun manualChange_serialNoAnswer_keepsPending_stillReturns() = runTest {
+        store.recordIfFirst("SN1", fs, ev("GOHOME"))
+        port.hangSerial = true
+        val r = withTimeout(60_000) { restorer.manualChange(setOf(fs), change = { "ok" }, succeeded = { true }) }
+        assertEquals("ok", r.result)
+        assertTrue(r.pendingLeft)
+        assertEquals(1, store.pending("SN1")?.entries?.size)
+    }
+
+    @Test
+    fun manualChange_waitsForRunningRestore_pilotValueWins() = runTest {
+        store.recordIfFirst("SN1", fs, ev("GOHOME"))
+        store.recordIfFirst("SN1", SettingIds.RTH_HEIGHT, SavedValue.IntV(60))
+        port.gate(SettingIds.RTH_HEIGHT)             // restauración: primero RTH (orden inverso), detenida ahí
+        val restore = async { restorer.restoreIfLanded() }
+        runCurrent()
+        val manual = async {
+            restorer.manualChange(setOf(fs), change = { drone[fs] = ev("LANDING"); "ok" }, succeeded = { true })
+        }
+        runCurrent()
+        port.open(SettingIds.RTH_HEIGHT)
+        advanceUntilIdle()
+        assertEquals(RestoreOutcome.APPLIED, restore.await())
+        assertEquals("ok", manual.await().result)
+        assertEquals(ev("LANDING"), drone[fs])       // lo que eligió el piloto queda en el dron
+        assertTrue(store.isEmpty())
+    }
+
     // ---------- M2 ----------
 
     @Test

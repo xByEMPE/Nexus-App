@@ -212,6 +212,7 @@
     <string name="settings_tab_app">Aplicación</string>
     <string name="settings_notice_disconnected">Conecta el dron para ver y cambiar sus ajustes</string>
     <string name="settings_notice_loading">Leyendo los ajustes del dron…</string>
+    <string name="settings_notice_restore_pending">Hay ajustes de misión pendientes de restaurar al aterrizar</string>
     <string name="settings_apply">Aplicar</string>
     <string name="settings_cancel">Cancelar</string>
     <string name="settings_permit_confirm">Volar sobre 120 m requiere permiso de la autoridad. ¿Continuar?</string>

@@ -41,6 +41,7 @@ import mx.com.nexusio.fly.drone.settings.DjiDroneSettingsPort
 import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
 import mx.com.nexusio.fly.drone.settings.DroneSettingsController
 import mx.com.nexusio.fly.drone.settings.Field
+import mx.com.nexusio.fly.drone.settings.FieldRestoreIds
 import mx.com.nexusio.fly.drone.settings.FieldState
 import mx.com.nexusio.fly.drone.settings.ParsedInput
 import mx.com.nexusio.fly.drone.settings.RcGpsNoFixException
@@ -115,6 +116,7 @@ class AircraftSettingsActivity : AppCompatActivity() {
 
     private val port = DjiDroneSettingsPort()
     private val controller = DroneSettingsController(port)
+    private val restorer by lazy { DroneRestoreProvider.restorer(applicationContext) }
     private val rows = LinkedHashMap<Field, SettingRow>()
 
     /** Estado conocido de cada ajuste para las validaciones cruzadas (un fallo sin valor no borra el último). */
@@ -123,6 +125,8 @@ class AircraftSettingsActivity : AppCompatActivity() {
 
     private var droneConnected = false
     private var loading = false
+    /** La última restauración no pudo aplicarse (dron en vuelo o misión abierta) y quedan ajustes de misión pendientes. */
+    private var restorePending = false
     private var reloadRequested = false
     private var homeBusy = false
 
@@ -348,6 +352,12 @@ class AircraftSettingsActivity : AppCompatActivity() {
                 icon.visibility = View.GONE
                 text.setText(R.string.settings_notice_loading)
             }
+            restorePending -> {
+                notice.visibility = View.VISIBLE
+                progress.visibility = View.GONE
+                icon.visibility = View.VISIBLE
+                text.setText(R.string.settings_notice_restore_pending)
+            }
             else -> notice.visibility = View.GONE
         }
     }
@@ -384,7 +394,6 @@ class AircraftSettingsActivity : AppCompatActivity() {
         loading = true
         reloadRequested = false
         pintarTodo()
-        val restorer = DroneRestoreProvider.restorer(applicationContext)
         lifecycleScope.launch {
             try {
                 val outcome = withContext(Dispatchers.IO) {
@@ -401,6 +410,7 @@ class AircraftSettingsActivity : AppCompatActivity() {
                     RestoreOutcome.PARTIAL -> toast(getString(R.string.main_drone_restore_partial))
                     else -> Unit
                 }
+                restorePending = outcome == RestoreOutcome.IN_FLIGHT || outcome == RestoreOutcome.MISSION_ACTIVE
                 val leidos = controller.loadAll()
                 // Si el dron se desconectó a media lectura, lo leído no vale («No disponible» sería falso): se
                 // conserva lo anterior y la reconexión vuelve a leer.
@@ -478,7 +488,20 @@ class AircraftSettingsActivity : AppCompatActivity() {
         pintarFila(row)
         lifecycleScope.launch {
             val result = try {
-                controller.apply(field, value)
+                // Bajo el cerrojo de la restauración: si se guarda, lo que una misión dejó pendiente para este ajuste se
+                // descarta (si no, la restauración pisaría al aterrizar el valor que el piloto acaba de elegir).
+                val change = withContext(Dispatchers.IO) {
+                    restorer.manualChange(
+                        FieldRestoreIds.of(field, value),
+                        change = { controller.apply(field, value) },
+                        succeeded = { it is FieldState.Saved || it is FieldState.Adjusted },
+                    )
+                }
+                if (!change.pendingLeft && restorePending) {
+                    restorePending = false
+                    pintarAviso()
+                }
+                change.result
             } finally {
                 applying -= field
             }
