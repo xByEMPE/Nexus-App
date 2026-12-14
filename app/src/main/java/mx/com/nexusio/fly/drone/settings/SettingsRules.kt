@@ -9,6 +9,9 @@ sealed interface Check {
 object SettingsRules {
     const val PERMIT_HEIGHT_M = 120
 
+    /** Opción de tipo de evasión que se ofrece: «Esquivar» (BYPASS) solo si el dron ya lo tiene puesto (spec). */
+    fun avoidTypeOffered(choice: String, current: Any?): Boolean = choice != "BYPASS" || current == "BYPASS"
+
     /**
      * El aviso de permiso se muestra una vez, al pasar de 120 m: solo si el valor nuevo supera 120 m y la altura máxima
      * actual del dron no los superaba (o no se conoce). Quien ya vuela sobre 120 m con permiso no lo vuelve a ver.

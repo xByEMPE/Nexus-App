@@ -4,6 +4,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import mx.com.nexusio.fly.drone.onestop.AvoidanceDirection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,12 +19,13 @@ class DroneSettingsControllerTest {
         var writeError: Exception? = null
         var readNullAfterWrite = false
         var hang = false
+        var hangWrite = false
         var enableError: Exception? = null
         var stepDelayMs = 0L
 
         override suspend fun read(field: Field): Any? { if (hang) awaitCancellation(); return values[field] }
         override suspend fun write(field: Field, value: Any) {
-            if (hang) awaitCancellation()
+            if (hang || hangWrite) awaitCancellation()
             if (stepDelayMs > 0) delay(stepDelayMs)
             writeError?.let { throw it }
             writes += field to value
@@ -92,6 +94,14 @@ class DroneSettingsControllerTest {
     @Test fun controller_writeTimeout_isError() = runBlocking {
         val p = FakeSettingsPort().apply { hang = true }
         assertEquals(FieldState.Error("El dron no respondió", null), DroneSettingsController(p, 50).apply(Field.HEIGHT_LIMIT, 250))
+    }
+
+    @Test fun controller_writeTimeout_rereadsAndShowsDroneValue() = runTest {
+        val p = FakeSettingsPort().apply { values[Field.HEIGHT_LIMIT] = 120; hangWrite = true }
+        assertEquals(
+            FieldState.Error("El dron no respondió", 120, readBack = true),
+            DroneSettingsController(p).apply(Field.HEIGHT_LIMIT, 250),
+        )
     }
 
     @Test fun controller_loadTimeout_isUnavailable() = runBlocking {

@@ -47,6 +47,7 @@ import mx.com.nexusio.fly.drone.settings.ParsedInput
 import mx.com.nexusio.fly.drone.settings.RcGpsNoFixException
 import mx.com.nexusio.fly.drone.settings.RestoreOutcome
 import mx.com.nexusio.fly.drone.settings.SettingsInput
+import mx.com.nexusio.fly.drone.settings.SettingsRules
 import mx.com.nexusio.fly.ui.NexusThemeMode
 import mx.com.nexusio.fly.ui.UpdateManager
 
@@ -309,7 +310,16 @@ class AircraftSettingsActivity : AppCompatActivity() {
             is FieldState.Value -> getString(R.string.settings_status_current, textoDeValor(row, state.v)) to R.color.nx_fg_muted
             is FieldState.Saved -> getString(R.string.settings_status_saved) to R.color.nx_telemetry
             is FieldState.Adjusted -> getString(R.string.settings_status_adjusted, textoDeValor(row, state.drone)) to R.color.nx_caution
-            is FieldState.Error -> state.message to R.color.nx_critical
+            is FieldState.Error -> {
+                // Tras no responder, si la relectura trajo el valor real, se muestra junto al error.
+                val v = state.v
+                val text = if (state.readBack && v != null) {
+                    state.message + " · " + getString(R.string.settings_status_current, textoDeValor(row, v))
+                } else {
+                    state.message
+                }
+                text to R.color.nx_critical
+            }
         }
         if (text == null) {
             row.status.visibility = View.GONE
@@ -317,6 +327,14 @@ class AircraftSettingsActivity : AppCompatActivity() {
             row.status.text = text
             row.status.setTextColor(ContextCompat.getColor(this, color))
             row.status.visibility = View.VISIBLE
+        }
+
+        if (row.spec.field == Field.AVOID_TYPE) {
+            // «Esquivar» solo se ofrece si el dron ya lo tiene puesto.
+            val current = SettingsInput.valueOf(state)
+            row.spec.choices.forEachIndexed { i, c ->
+                row.radios[i].visibility = if (SettingsRules.avoidTypeOffered(c.value, current)) View.VISIBLE else View.GONE
+            }
         }
 
         val enabled = droneConnected && !loading && state != null && state != FieldState.Unavailable &&
@@ -508,7 +526,9 @@ class AircraftSettingsActivity : AppCompatActivity() {
             known[field] = SettingsInput.known(known[field], result)
             row.state = result
             row.message = null
-            if (result is FieldState.Saved || result is FieldState.Adjusted) llenarCampo(row, SettingsInput.valueOf(result))
+            if (result is FieldState.Saved || result is FieldState.Adjusted || (result is FieldState.Error && result.readBack)) {
+                llenarCampo(row, SettingsInput.valueOf(result))
+            }
             pintarFila(row)
         }
     }

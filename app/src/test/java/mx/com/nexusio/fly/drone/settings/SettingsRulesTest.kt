@@ -21,4 +21,13 @@ class SettingsRulesTest {
     @Test fun rules_permit_210to100_doesNotAsk() = assertFalse(SettingsRules.crossesPermitHeight(100, currentLimit = 210))
     @Test fun rules_permit_from120Exactly_asks() = assertTrue(SettingsRules.crossesPermitHeight(121, currentLimit = 120))
     @Test fun rules_heightAlreadyAbovePermit_ok() = assertEquals(Check.Ok, SettingsRules.heightLimit(210, 20..500, currentRth = 60, currentLimit = 150))
+
+    // M4: «Esquivar» solo si el dron ya lo tiene puesto
+    @Test fun rules_bypassOfferedOnlyWhenCurrent() {
+        assertTrue(SettingsRules.avoidTypeOffered("BYPASS", "BYPASS"))
+        assertFalse(SettingsRules.avoidTypeOffered("BYPASS", "BRAKE"))
+        assertFalse(SettingsRules.avoidTypeOffered("BYPASS", null))
+        assertTrue(SettingsRules.avoidTypeOffered("BRAKE", null))
+        assertTrue(SettingsRules.avoidTypeOffered("CLOSE", "BYPASS"))
+    }
 }

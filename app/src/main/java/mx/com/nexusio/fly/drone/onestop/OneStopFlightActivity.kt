@@ -366,9 +366,8 @@ class OneStopFlightActivity : AppCompatActivity() {
         scope.launch {
             val needed = ReturnHomeSafety.climbHeightBeforeMeasuringM(hubHeightM, bladeLengthM)
             val message = limitMessage(MissionLimitsSetup.ensureHeight(returnHomePort, needed), height = true, includeRaised = true)
-                ?: return@launch
-            tvInfo.text = message
-            tvInfo.visibility = View.VISIBLE
+            if (message != null) avisarAlAbrir(message)
+            avisarSiNoSeGraboParaRestaurar()
         }
     }
 
@@ -393,11 +392,26 @@ class OneStopFlightActivity : AppCompatActivity() {
     private fun prepararVueltaACasa() {
         scope.launch {
             val failures = ReturnHomeSetup.prepare(returnHomePort).filterNot { it.optional }
-            if (failures.isNotEmpty()) {
-                tvInfo.text = getString(R.string.onestop_rth_setup_failed, failures.joinToString { it.step })
-                tvInfo.visibility = View.VISIBLE
-            }
+            if (failures.isNotEmpty()) avisarAlAbrir(getString(R.string.onestop_rth_setup_failed, failures.joinToString { it.step }))
+            avisarSiNoSeGraboParaRestaurar()
         }
+    }
+
+    /** Avisos de la preparación al abrir (evasión, vuelta a casa, límite de altura): se juntan en vez de taparse. */
+    private val avisosDeApertura = ArrayList<String>()
+    private var avisoSinSerialDado = false
+
+    private fun avisarAlAbrir(message: String) {
+        avisosDeApertura += message
+        tvInfo.text = avisosDeApertura.joinToString("\n")
+        tvInfo.visibility = View.VISIBLE
+    }
+
+    /** Si algún cambio no quedó grabado para restaurarlo (el dron no dio su serial), se dice una vez. */
+    private fun avisarSiNoSeGraboParaRestaurar() {
+        if (avisoSinSerialDado || !(avoidancePort.restoreUnrecorded || returnHomePort.restoreUnrecorded)) return
+        avisoSinSerialDado = true
+        avisarAlAbrir(getString(R.string.onestop_restore_unrecorded))
     }
 
     /**
@@ -626,10 +640,8 @@ class OneStopFlightActivity : AppCompatActivity() {
     private fun activarEvasionDeObstaculos() {
         scope.launch {
             val failures = ObstacleAvoidanceSetup.apply(avoidancePort)
-            if (failures.isNotEmpty()) {
-                tvInfo.text = getString(R.string.onestop_avoidance_failed, failures.joinToString { it.step })
-                tvInfo.visibility = View.VISIBLE
-            }
+            if (failures.isNotEmpty()) avisarAlAbrir(getString(R.string.onestop_avoidance_failed, failures.joinToString { it.step }))
+            avisarSiNoSeGraboParaRestaurar()
         }
     }
 

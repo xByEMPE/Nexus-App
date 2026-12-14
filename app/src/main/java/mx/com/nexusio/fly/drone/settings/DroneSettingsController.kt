@@ -11,7 +11,8 @@ sealed interface FieldState {
     data class Value(val v: Any) : FieldState
     data class Saved(val v: Any) : FieldState
     data class Adjusted(val written: Any, val drone: Any) : FieldState
-    data class Error(val message: String, val v: Any?) : FieldState
+    /** [readBack]: [v] es el valor leído del dron después del fallo (no el que se intentó escribir). */
+    data class Error(val message: String, val v: Any?, val readBack: Boolean = false) : FieldState
 }
 
 /** Lectura, validación y escritura con confirmación de los ajustes del dron. Nunca escribe al cargar. */
@@ -77,7 +78,11 @@ class DroneSettingsController(
 
     private suspend fun applyNow(field: Field, value: Any): FieldState {
         try {
-            withTimeoutOrNull(timeoutMs) { port.write(field, value); true } ?: return FieldState.Error(NO_RESPONSE, null)
+            withTimeoutOrNull(timeoutMs) { port.write(field, value); true } ?: run {
+                // Sin respuesta: se relee una vez para mostrar lo que de verdad tiene el dron, si contesta.
+                val back = safe { port.read(field) }
+                return FieldState.Error(NO_RESPONSE, back, readBack = back != null)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
