@@ -22,7 +22,7 @@ class RestoreRecorderTest {
         val r = RestoreRecorder(store, RestoreCoordinator()) { null }
         var written: Int? = null
         r.change("x", { 5 }, { written = it }, 9) { SavedValue.IntV(it) }
-        assertNull(store.pending())
+        assertTrue(store.isEmpty())
         assertEquals(9, written)
     }
 
@@ -31,10 +31,10 @@ class RestoreRecorderTest {
         var serial: String? = ""
         val r = RestoreRecorder(store, RestoreCoordinator()) { serial }
         r.change("x", { 5 }, { }, 9) { SavedValue.IntV(it) }
-        assertNull(store.pending())
+        assertNull(store.pending("S1"))
         serial = "S1"
         r.change("x", { 5 }, { }, 9) { SavedValue.IntV(it) }
-        assertEquals("S1", store.pending()?.aircraftSerial)
+        assertEquals("S1", store.pending("S1")?.aircraftSerial)
     }
 
     @Test
@@ -42,7 +42,7 @@ class RestoreRecorderTest {
         val r = RestoreRecorder(store, RestoreCoordinator()) { "S1" }
         var written = false
         r.change("e", { E.UNKNOWN }, { written = true }, E.A) { RestoreRecorder.enumSaved(it) }
-        assertNull(store.pending())
+        assertNull(store.pending("S1"))
         assertTrue(written)
     }
 
@@ -54,7 +54,7 @@ class RestoreRecorderTest {
             throw AssertionError("debía lanzar")
         } catch (_: IllegalStateException) {
         }
-        assertNull(store.pending())
+        assertNull(store.pending("S1"))
     }
 
     @Test
@@ -65,7 +65,7 @@ class RestoreRecorderTest {
             r.change("x", { 5 }, { throw IllegalStateException("no") }, 9) { SavedValue.IntV(it) }
         } catch (_: IllegalStateException) {
         }
-        assertEquals(listOf("x" to SavedValue.IntV(1)), store.pending()?.entries)
+        assertEquals(listOf("x" to SavedValue.IntV(1)), store.pending("S1")?.entries)
     }
 
     @Test
@@ -75,6 +75,6 @@ class RestoreRecorderTest {
         r.change("x", { reads++; 5 }, { }, 9) { SavedValue.IntV(it) }
         r.change("x", { reads++; 6 }, { }, 10) { SavedValue.IntV(it) }
         assertEquals(1, reads)
-        assertEquals(listOf("x" to SavedValue.IntV(5)), store.pending()?.entries)
+        assertEquals(listOf("x" to SavedValue.IntV(5)), store.pending("S1")?.entries)
     }
 }

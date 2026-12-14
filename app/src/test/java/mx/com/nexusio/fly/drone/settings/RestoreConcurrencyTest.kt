@@ -86,7 +86,7 @@ class RestoreConcurrencyTest {
 
         assertEquals(RestoreOutcome.APPLIED, restore.await())
         assertEquals(ev("HOVER"), drone[fs])                                  // rige el valor de la misión
-        assertEquals(listOf(fs to ev("GOHOME")), store.pending()?.entries)    // y queda para restaurar
+        assertEquals(listOf(fs to ev("GOHOME")), store.pending("SN1")?.entries)    // y queda para restaurar
     }
 
     @Test
@@ -118,7 +118,7 @@ class RestoreConcurrencyTest {
         coord.acquireMission()
         assertEquals(RestoreOutcome.MISSION_ACTIVE, restorer.restoreIfLanded())
         assertTrue(port.writes.isEmpty())
-        assertEquals(1, store.pending()!!.entries.size)
+        assertEquals(1, store.pending("SN1")!!.entries.size)
     }
 
     @Test
@@ -144,7 +144,7 @@ class RestoreConcurrencyTest {
         recorder.set("x", SavedValue.IntV(9))
         mem.s = "{"                                   // archivo dañado: se lee vacío
         recorder.set("x", SavedValue.IntV(10))
-        assertEquals(listOf("x" to SavedValue.IntV(9)), store.pending()?.entries)
+        assertEquals(listOf("x" to SavedValue.IntV(9)), store.pending("SN1")?.entries)
     }
 
     @Test
@@ -155,7 +155,7 @@ class RestoreConcurrencyTest {
         assertEquals(RestoreOutcome.APPLIED, restorer.restoreIfLanded())
         assertEquals(ev("GOHOME"), drone[fs])
         recorder.set(fs, ev("HOVER"))
-        assertEquals(listOf(fs to ev("GOHOME")), store.pending()?.entries)
+        assertEquals(listOf(fs to ev("GOHOME")), store.pending("SN1")?.entries)
     }
 
     // ---------- C1 (d): la restauración termina aunque se cancele quien la pidió ----------
@@ -183,7 +183,7 @@ class RestoreConcurrencyTest {
         job.cancel()
         advanceUntilIdle()
         // La escritura pudo llegar al dron: el valor previo se conserva para restaurarlo.
-        assertEquals(listOf(fs to ev("GOHOME")), store.pending()?.entries)
+        assertEquals(listOf(fs to ev("GOHOME")), store.pending("SN1")?.entries)
     }
 
     // ---------- R2: orden ----------
@@ -231,7 +231,7 @@ class RestoreConcurrencyTest {
         port.hangWrites += fs
         assertEquals(RestoreOutcome.PARTIAL, withTimeout(60_000) { restorer.restoreIfLanded() })
         assertEquals(listOf(SettingIds.RTH_HEIGHT), port.writes)
-        assertEquals(listOf(fs), store.pending()?.entries?.map { it.first })
+        assertEquals(listOf(fs), store.pending("SN1")?.entries?.map { it.first })
     }
 
     @Test
@@ -241,7 +241,7 @@ class RestoreConcurrencyTest {
         val error = runCatching { withTimeout(60_000) { recorder.set(fs, ev("HOVER")) { awaitCancellation() } } }
             .exceptionOrNull()
         assertTrue("$error", error is DroneTimeoutException)
-        assertEquals(listOf(fs to ev("GOHOME")), store.pending()?.entries)
+        assertEquals(listOf(fs to ev("GOHOME")), store.pending("SN1")?.entries)
         // El cerrojo quedó libre: una restauración puede correr.
         assertEquals(RestoreOutcome.APPLIED, withTimeout(60_000) { restorer.restoreIfLanded() })
     }
@@ -253,7 +253,7 @@ class RestoreConcurrencyTest {
             recorder.change(fs, read = { awaitCancellation() }, write = { drone[fs] = it }, value = ev("HOVER")) { it }
         }
         assertEquals(ev("HOVER"), drone[fs])
-        assertNull(store.pending())
+        assertNull(store.pending("SN1"))
     }
 
     @Test
@@ -263,7 +263,7 @@ class RestoreConcurrencyTest {
         drone[fs] = ev("GOHOME")
         withTimeout(60_000) { recorder.set(fs, ev("HOVER")) }
         assertEquals(ev("HOVER"), drone[fs])
-        assertNull(store.pending())
+        assertNull(store.pending("SN1"))
         assertTrue(recorder.serialMissed)
         assertEquals(1, logs.size)
     }

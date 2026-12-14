@@ -53,7 +53,7 @@ class RestoreRecorder(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (justRecorded) store.remove(listOf(id))
+            if (justRecorded && s != null) store.remove(s, listOf(id))
             throw e
         }
         if (ok == null) throw DroneTimeoutException()
