@@ -46,6 +46,7 @@ class LicensingSyncTest {
         val bodies = mutableListOf<JSONObject>()
         val queued = ArrayDeque<(JSONObject) -> SyncResult>()
         var permits = 2
+        var pkg = "b_integral"
         var signingKey = key
         private var n = 0
 
@@ -62,7 +63,7 @@ class LicensingSyncTest {
                 .put("lease_id", leaseId(n))
                 .put("license_id", "lic-1")
                 .put("project_id", body.getString("project_id"))
-                .put("package", "b_integral")
+                .put("package", pkg)
                 .put("rc_serial", body.getString("rc_serial"))
                 .put("install_id", body.getString("install_id"))
                 .put("permits", permits)
@@ -218,12 +219,44 @@ class LicensingSyncTest {
     }
 
     @Test
-    fun sync_nothingToReport_makesNoCall() {
+    fun sync_nothingToReport_stillAsksServer_withoutReportOrMark() {
         val lic = licensing()
         lic.sync(project)
         assertEquals(SyncOutcome.SYNCED, lic.sync(project))
-        assertEquals(1, server.bodies.size)
+        assertEquals(2, server.bodies.size)
+        assertNull(report(server.bodies.last()))
         assertFalse(savedLedger().isReported())
+    }
+
+    @Test
+    fun sync_packageChangedOnServer_adoptsNewPackage() {
+        val lic = licensing()
+        lic.sync(project)
+        assertEquals("b_integral", lic.status(project)!!.packageCode)
+
+        server.pkg = "a_three_stop"
+        assertEquals(SyncOutcome.SYNCED, lic.sync(project))
+        assertEquals("a_three_stop", lic.status(project)!!.packageCode)
+        assertEquals(
+            StartDecision.Denied(DenyReason.METHOD_NOT_IN_PACKAGE),
+            lic.checkStart(project, t(1), LeasePayload.METHOD_ONE_STOP),
+        )
+    }
+
+    @Test
+    fun sync_controllerRevokedWithNothingToReport_clearsLease() {
+        val lic = licensing()
+        lic.sync(project)
+        assertEquals(StartDecision.Allowed, lic.checkStart(project, t(1), LeasePayload.METHOD_THREE_STOP))
+
+        server.queued += { SyncResult.Failed("controller_revoked", 409) }
+        assertEquals(SyncOutcome.REFUSED, lic.sync(project))
+        assertNull(savedLedger().lease())
+        assertEquals("controller_revoked", lic.status(project)!!.lastRefusal)
+        assertEquals(
+            StartDecision.Denied(DenyReason.NO_LEASE),
+            lic.checkStart(project, t(1), LeasePayload.METHOD_THREE_STOP),
+        )
     }
 
     @Test

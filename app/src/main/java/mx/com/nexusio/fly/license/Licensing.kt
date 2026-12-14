@@ -75,9 +75,11 @@ class Licensing(
     }
 
     /**
-     * Bloqueante (red): llamar fuera del hilo principal. Hasta [MAX_CALLS] llamadas: la primera siempre que haga
-     * falta (sin lote, lote de otro RC, eventos o recarga); las siguientes solo mientras queden eventos sin acuse.
-     * Así la recarga (reporte vacío) se manda a lo más una vez por llamada.
+     * Bloqueante (red): llamar fuera del hilo principal. Hasta [MAX_CALLS] llamadas: la primera siempre, aunque no
+     * haya nada que reportar (sin reporte: no marca el lote), para que el servidor confirme el estado vigente: un
+     * cambio de paquete, una licencia suspendida o un control revocado desde el portal llegan al piloto en cuanto
+     * hay red, no hasta que se gaste el lote. Las siguientes solo mientras queden eventos sin acuse. Así la recarga
+     * (reporte vacío) se manda a lo más una vez por llamada.
      */
     fun sync(projectId: String): SyncOutcome = synchronized(syncLock) {
         if (publicKey.isBlank()) return SyncOutcome.FAILED
@@ -101,7 +103,6 @@ class Licensing(
                 if (calls > 0 && !needLease && ledger.events().isEmpty()) return SyncOutcome.SYNCED
                 val markBefore = ledger.reportedMark()
                 val report = ledger.buildReport()
-                if (report == null && !needLease) return SyncOutcome.SYNCED
                 // La marca de reportado debe sobrevivir aunque la app muera durante el envío.
                 if (!persist()) return SyncOutcome.FAILED
                 Triple(requestBody(projectId, rc, report), report, markBefore)
