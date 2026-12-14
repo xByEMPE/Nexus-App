@@ -1,5 +1,6 @@
 package mx.com.nexusio.fly.drone.settings
 
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import mx.com.nexusio.fly.drone.onestop.AvoidanceDirection
 import org.junit.Assert.assertEquals
@@ -14,9 +15,12 @@ class DroneSettingsControllerTest {
         var clampTo: Pair<Field, Any>? = null
         var writeError: Exception? = null
         var readNullAfterWrite = false
+        var hang = false
+        var enableError: Exception? = null
 
-        override suspend fun read(field: Field): Any? = values[field]
+        override suspend fun read(field: Field): Any? { if (hang) awaitCancellation(); return values[field] }
         override suspend fun write(field: Field, value: Any) {
+            if (hang) awaitCancellation()
             writeError?.let { throw it }
             writes += field to value
             val c = clampTo
@@ -26,6 +30,7 @@ class DroneSettingsControllerTest {
         override suspend fun intRange(field: Field): IntRange? = null
         override suspend fun doubleRange(field: Field): ClosedFloatingPointRange<Double>? = null
         override suspend fun setAvoidanceEnabled(direction: AvoidanceDirection, enabled: Boolean) {
+            enableError?.let { throw it }
             enabledWrites += direction to enabled
         }
         override suspend fun setHomeToAircraft() {}
@@ -77,5 +82,43 @@ class DroneSettingsControllerTest {
         val p = FakeSettingsPort()
         DroneSettingsController(p).loadAll()
         assertTrue(p.writes.isEmpty() && p.enabledWrites.isEmpty())
+    }
+
+    @Test fun controller_writeTimeout_isError() = runBlocking {
+        val p = FakeSettingsPort().apply { hang = true }
+        assertEquals(FieldState.Error("El dron no respondió", null), DroneSettingsController(p, 50).apply(Field.HEIGHT_LIMIT, 250))
+    }
+
+    @Test fun controller_loadTimeout_isUnavailable() = runBlocking {
+        val p = FakeSettingsPort().apply { hang = true }
+        val s = DroneSettingsController(p, 20).loadAll()
+        assertTrue(s.values.all { it == FieldState.Unavailable })
+    }
+
+    @Test fun controller_check_rejectsUnknownEnum() {
+        val c = DroneSettingsController(FakeSettingsPort())
+        assertTrue(c.check(Field.FAILSAFE, "UNKNOWN", emptyMap()) is Check.Rejected)
+        assertTrue(c.check(Field.AVOID_TYPE, "UNKNOWN", emptyMap()) is Check.Rejected)
+        assertEquals(Check.Ok, c.check(Field.FAILSAFE, "HOVER", emptyMap()))
+        assertEquals(Check.Ok, c.check(Field.AVOID_TYPE, "BYPASS", emptyMap()))
+    }
+
+    @Test fun controller_brake_directionFailure_isError() = runBlocking {
+        val p = FakeSettingsPort().apply { enableError = Exception("Not supported") }
+        assertEquals(FieldState.Error("Not supported", "BRAKE"), DroneSettingsController(p).apply(Field.AVOID_TYPE, "BRAKE"))
+    }
+
+    @Test fun controller_blankErrorMessage_fallsBack() = runBlocking {
+        val p = FakeSettingsPort().apply { writeError = Exception("") }
+        assertEquals(FieldState.Error("Error del dron", null), DroneSettingsController(p).apply(Field.HEIGHT_LIMIT, 250))
+    }
+
+    @Test fun controller_check_batteryCrossCheck() {
+        val c = DroneSettingsController(FakeSettingsPort())
+        val cur = mapOf<Field, FieldState>(Field.BATTERY_LOW to FieldState.Value(30), Field.BATTERY_SERIOUS to FieldState.Value(15))
+        assertTrue(c.check(Field.BATTERY_LOW, 10, cur) is Check.Rejected)
+        assertEquals(Check.Ok, c.check(Field.BATTERY_LOW, 40, cur))
+        assertTrue(c.check(Field.BATTERY_SERIOUS, 30, cur) is Check.Rejected)
+        assertEquals(Check.Ok, c.check(Field.BATTERY_SERIOUS, 10, cur))
     }
 }

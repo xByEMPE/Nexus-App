@@ -25,7 +25,8 @@ import mx.com.nexusio.fly.drone.onestop.AvoidanceDirection
 class DjiDroneSettingsPort : DroneSettingsPort {
     private val pm get() = PerceptionManager.getInstance()
 
-    class DjiSettingsException(error: IDJIError) : Exception(error.description())
+    class DjiSettingsException(error: IDJIError) :
+        Exception(error.description().ifBlank { "Error del dron (${error.errorCode()})" })
 
     private enum class Dir(val dji: PerceptionDirection) {
         H(PerceptionDirection.HORIZONTAL), UP(PerceptionDirection.UPWARD), DOWN(PerceptionDirection.DOWNWARD)
@@ -45,10 +46,10 @@ class DjiDroneSettingsPort : DroneSettingsPort {
         Field.DISTANCE_LIMIT_ENABLED -> readKey(KeyTools.createKey(FlightControllerKey.KeyDistanceLimitEnabled))
         Field.DISTANCE_LIMIT -> readKey(KeyTools.createKey(FlightControllerKey.KeyDistanceLimit))
         Field.RTH_HEIGHT -> readKey(KeyTools.createKey(FlightControllerKey.KeyGoHomeHeight))
-        Field.FAILSAFE -> readKey(KeyTools.createKey(FlightControllerKey.KeyFailsafeAction))?.name
+        Field.FAILSAFE -> readKey(KeyTools.createKey(FlightControllerKey.KeyFailsafeAction))?.name?.takeIf { it != "UNKNOWN" }
         Field.BATTERY_LOW -> readKey(KeyTools.createKey(FlightControllerKey.KeyLowBatteryWarningThreshold))
         Field.BATTERY_SERIOUS -> readKey(KeyTools.createKey(FlightControllerKey.KeySeriousLowBatteryWarningThreshold))
-        Field.AVOID_TYPE -> param<ObstacleAvoidanceType> { pm.getObstacleAvoidanceType(it) }?.name
+        Field.AVOID_TYPE -> param<ObstacleAvoidanceType> { pm.getObstacleAvoidanceType(it) }?.name?.takeIf { it != "UNKNOWN" }
         else -> {
             val d = avoidDir(field)!!
             if (isBrake(field)) param<Double> { pm.getObstacleAvoidanceBrakingDistance(d.dji, it) }

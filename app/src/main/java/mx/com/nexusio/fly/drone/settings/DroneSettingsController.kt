@@ -1,6 +1,7 @@
 package mx.com.nexusio.fly.drone.settings
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import mx.com.nexusio.fly.drone.onestop.AvoidanceDirection
 
 sealed interface FieldState {
@@ -12,7 +13,10 @@ sealed interface FieldState {
 }
 
 /** Lectura, validación y escritura con confirmación de los ajustes del dron. Nunca escribe al cargar. */
-class DroneSettingsController(private val port: DroneSettingsPort) {
+class DroneSettingsController(
+    private val port: DroneSettingsPort,
+    private val timeoutMs: Long = 5_000,
+) {
     private val intRanges = HashMap<Field, IntRange?>()
     private val doubleRanges = HashMap<Field, ClosedFloatingPointRange<Double>?>()
 
@@ -54,44 +58,43 @@ class DroneSettingsController(private val port: DroneSettingsPort) {
                 SettingsRules.batteryThresholds(low, serious)
             }
             in AVOID_DISTANCES -> (value as? Double)?.let { SettingsRules.avoidanceDistance(it, doubleRanges[field]) } ?: invalid
+            Field.FAILSAFE -> if (value in FAILSAFES) Check.Ok else invalid
+            Field.AVOID_TYPE -> if (value in AVOID_TYPES) Check.Ok else invalid
             else -> Check.Ok
         }
     }
 
     suspend fun apply(field: Field, value: Any): FieldState {
         try {
-            port.write(field, value)
+            withTimeoutOrNull(timeoutMs) { port.write(field, value); true } ?: return FieldState.Error(NO_RESPONSE, null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return FieldState.Error(e.message ?: e.javaClass.simpleName, null)
+            return FieldState.Error(msg(e), null)
         }
         if (field == Field.AVOID_TYPE && value == "BRAKE") {
             for (d in AvoidanceDirection.values()) {
                 try {
-                    port.setAvoidanceEnabled(d, true)
+                    withTimeoutOrNull(timeoutMs) { port.setAvoidanceEnabled(d, true); true }
+                        ?: return FieldState.Error(NO_RESPONSE, value)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    return FieldState.Error(e.message ?: e.javaClass.simpleName, value)
+                    return FieldState.Error(msg(e), value)
                 }
             }
         }
-        val back = try {
-            port.read(field)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        } ?: return FieldState.Error("No se pudo confirmar el valor en el dron", value)
+        val back = safe { port.read(field) } ?: return FieldState.Error("No se pudo confirmar el valor en el dron", value)
         return if (same(value, back)) FieldState.Saved(value) else FieldState.Adjusted(value, back)
     }
+
+    private fun msg(e: Exception): String = e.message?.takeIf { it.isNotBlank() } ?: "Error del dron"
 
     private fun same(a: Any, b: Any): Boolean =
         if (a is Double && b is Double) kotlin.math.abs(a - b) <= 0.01 else a == b
 
     private suspend fun <T> safe(block: suspend () -> T?): T? = try {
-        block()
+        withTimeoutOrNull(timeoutMs) { block() }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -99,6 +102,9 @@ class DroneSettingsController(private val port: DroneSettingsPort) {
     }
 
     private companion object {
+        const val NO_RESPONSE = "El dron no respondió"
+        val FAILSAFES = setOf("GOHOME", "HOVER", "LANDING")
+        val AVOID_TYPES = setOf("BRAKE", "BYPASS", "CLOSE")
         val AVOID_DISTANCES = setOf(
             Field.AVOID_H_BRAKE, Field.AVOID_H_WARN, Field.AVOID_UP_BRAKE, Field.AVOID_UP_WARN,
             Field.AVOID_DOWN_BRAKE, Field.AVOID_DOWN_WARN,
