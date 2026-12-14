@@ -17,7 +17,7 @@ Cada punto tiene sus pasos, el resultado esperado y una línea para anotar el re
    - **Resultado: ☐ OK ☐ Falla — notas:**
 
 3. **Altura máxima sobre 120 m**
-   - **Pasos:** En «Vuelo», poner la altura máxima en 250 m y pulsar «Aplicar».
+   - **Pasos:** Partir de una altura máxima de 120 m o menos (si el dron ya está sobre 120 m, bajarla primero). En «Vuelo», poner la altura máxima en 250 m y pulsar «Aplicar».
    - **Resultado esperado:** Aparece «Volar sobre 120 m requiere permiso de la autoridad. ¿Continuar?». Al pulsar «Continuar» se ve «Enviando al dron…» y luego «Guardado en el dron ✓». La confirmación aparece solo al cruzar 120 m.
    - **Resultado: ☐ OK ☐ Falla — notas:**
 
@@ -37,8 +37,8 @@ Cada punto tiene sus pasos, el resultado esperado y una línea para anotar el re
    - **Resultado: ☐ OK ☐ Falla — notas:**
 
 7. **One Stop con límite en 120 m en una turbina de más de 120 m**
-   - **Pasos:** Dejar la altura máxima en 120 m. Iniciar One Stop en una turbina de más de 120 m.
-   - **Resultado esperado:** Aviso «Límite de altura subido a N m para esta misión». Al aterrizar, el límite vuelve a 120 m.
+   - **Pasos:** Dejar la altura máxima en 120 m. Iniciar One Stop en una turbina de más de 120 m. Al terminar, aterrizar y cerrar One Stop con el dron en tierra.
+   - **Resultado esperado:** Aviso «Límite de altura subido a N m para esta misión». Al cerrar One Stop con el dron en tierra (no antes), el límite vuelve a 120 m.
    - **Resultado: ☐ OK ☐ Falla — notas:**
 
 8. **Cerrar la app en vuelo tras One Stop**
@@ -74,4 +74,14 @@ Cada punto tiene sus pasos, el resultado esperado y una línea para anotar el re
 14. **Batería crítica mayor o igual que la de aviso**
     - **Pasos:** En «Batería», poner «Batería crítica» mayor o igual que «Aviso de batería baja» y pulsar «Aplicar».
     - **Resultado esperado:** Se rechaza con el mensaje «El nivel crítico debe ser menor que el de aviso». No se envía nada.
+    - **Resultado: ☐ OK ☐ Falla — notas:**
+
+15. **Cerrar One Stop y abrir el siguiente enseguida**
+    - **Pasos:** Con el dron en tierra, cerrar One Stop y abrir de inmediato el siguiente One Stop. Revisar en DJI Pilot (o en Ajustes al final) la evasión y la pérdida de señal mientras el nuevo One Stop está abierto. Después cerrarlo con el dron en tierra.
+    - **Resultado esperado:** Con el nuevo One Stop abierto, la evasión (freno 3 m) y la pérdida de señal (regresa a casa) siguen siendo las de la misión: el cierre del anterior no las deshace. Al cerrar el nuevo, vuelven los valores que tenía el piloto.
+    - **Resultado: ☐ OK ☐ Falla — notas:**
+
+16. **Cambiar de dron con una restauración pendiente**
+    - **Pasos:** Con el dron A, cerrar la app en vuelo tras One Stop (queda la restauración pendiente). Aterrizar y apagar A sin abrir la app. Conectar el dron B, hacer un One Stop y cerrarlo en tierra. Luego conectar otra vez A con la app abierta.
+    - **Resultado esperado:** En B, One Stop cambia y restaura sus propios ajustes con normalidad. Al conectar A en tierra, se restauran los ajustes de A («Se restauraron los ajustes del dron que cambió la misión»); los de A no se aplican nunca a B.
     - **Resultado: ☐ OK ☐ Falla — notas:**
