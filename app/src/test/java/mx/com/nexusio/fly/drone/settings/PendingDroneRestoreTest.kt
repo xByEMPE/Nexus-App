@@ -88,7 +88,7 @@ class PendingDroneRestoreTest {
         val store = PendingDroneRestore(MemStorage())
         store.recordIfFirst("SN1", SettingIds.FAILSAFE, SavedValue.EnumV("GOHOME"))
         val port = FakePort(flying = true)
-        assertEquals(RestoreOutcome.IN_FLIGHT, DroneRestorer(store, port).restoreIfLanded())
+        assertEquals(RestoreOutcome.IN_FLIGHT, DroneRestorer(store, port, RestoreCoordinator()).restoreIfLanded())
         assertTrue(port.writes.isEmpty())
         assertEquals(1, store.pending()!!.entries.size)
     }
@@ -102,7 +102,7 @@ class PendingDroneRestoreTest {
         first.recordIfFirst("SN1", SettingIds.RTH_PATH, SavedValue.BoolV(true))
         val store = PendingDroneRestore(storage)
         val port = FakePort(flying = false)
-        assertEquals(RestoreOutcome.APPLIED, DroneRestorer(store, port).restoreIfLanded())
+        assertEquals(RestoreOutcome.APPLIED, DroneRestorer(store, port, RestoreCoordinator()).restoreIfLanded())
         assertEquals(
             listOf(
                 SettingIds.RTH_PATH to SavedValue.BoolV(true),
@@ -122,7 +122,7 @@ class PendingDroneRestoreTest {
         store.recordIfFirst("SN1", SettingIds.RTH_HEIGHT, SavedValue.IntV(60))
         store.recordIfFirst("SN1", SettingIds.FAILSAFE, SavedValue.EnumV("GOHOME"))
         val port = FakePort()
-        DroneRestorer(store, port).restoreIfLanded()
+        DroneRestorer(store, port, RestoreCoordinator()).restoreIfLanded()
         assertEquals(
             listOf(SettingIds.FAILSAFE, SettingIds.RTH_HEIGHT, SettingIds.HEIGHT_LIMIT),
             port.writes.map { it.first }
@@ -134,7 +134,7 @@ class PendingDroneRestoreTest {
         val store = PendingDroneRestore(MemStorage())
         store.recordIfFirst("SN1", SettingIds.FAILSAFE, SavedValue.EnumV("GOHOME"))
         val port = FakePort(serial = "SN2")
-        assertEquals(RestoreOutcome.OTHER_AIRCRAFT, DroneRestorer(store, port).restoreIfLanded())
+        assertEquals(RestoreOutcome.OTHER_AIRCRAFT, DroneRestorer(store, port, RestoreCoordinator()).restoreIfLanded())
         assertTrue(port.writes.isEmpty())
         assertEquals(1, store.pending()!!.entries.size)
     }
@@ -146,7 +146,7 @@ class PendingDroneRestoreTest {
         store.recordIfFirst("SN1", SettingIds.HEIGHT_LIMIT, SavedValue.IntV(120))
         store.recordIfFirst("SN1", SettingIds.RTH_HEIGHT, SavedValue.IntV(60))
         val port = FakePort(failOn = setOf(SettingIds.HEIGHT_LIMIT))
-        assertEquals(RestoreOutcome.PARTIAL, DroneRestorer(store, port).restoreIfLanded())
+        assertEquals(RestoreOutcome.PARTIAL, DroneRestorer(store, port, RestoreCoordinator()).restoreIfLanded())
         assertEquals(listOf(SettingIds.HEIGHT_LIMIT), store.pending()!!.entries.map { it.first })
     }
 
@@ -155,7 +155,7 @@ class PendingDroneRestoreTest {
         val store = PendingDroneRestore(MemStorage())
         store.recordIfFirst("SN1", SettingIds.FAILSAFE, SavedValue.EnumV("GOHOME"))
         val port = FakePort(flying = null)
-        assertEquals(RestoreOutcome.NO_DRONE, DroneRestorer(store, port).restoreIfLanded())
+        assertEquals(RestoreOutcome.NO_DRONE, DroneRestorer(store, port, RestoreCoordinator()).restoreIfLanded())
         assertTrue(port.writes.isEmpty())
         assertFalse(store.isEmpty())
     }
@@ -165,7 +165,7 @@ class PendingDroneRestoreTest {
         val store = PendingDroneRestore(MemStorage())
         store.recordIfFirst("SN1", SettingIds.FAILSAFE, SavedValue.EnumV("GOHOME"))
         val port = FakePort(serial = null)
-        assertEquals(RestoreOutcome.NO_DRONE, DroneRestorer(store, port).restoreIfLanded())
+        assertEquals(RestoreOutcome.NO_DRONE, DroneRestorer(store, port, RestoreCoordinator()).restoreIfLanded())
         assertTrue(port.writes.isEmpty())
     }
 
@@ -176,7 +176,7 @@ class PendingDroneRestoreTest {
             override suspend fun isFlying(): Boolean? = throw AssertionError("touched")
             override suspend fun write(settingId: String, value: SavedValue) = throw AssertionError("touched")
         }
-        assertEquals(RestoreOutcome.NOTHING, DroneRestorer(PendingDroneRestore(MemStorage()), port).restoreIfLanded())
+        assertEquals(RestoreOutcome.NOTHING, DroneRestorer(PendingDroneRestore(MemStorage()), port, RestoreCoordinator()).restoreIfLanded())
     }
 
     @Test

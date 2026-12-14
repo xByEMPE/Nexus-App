@@ -1,7 +1,9 @@
 package mx.com.nexusio.fly.drone.onestop
 
 import mx.com.nexusio.fly.drone.onestop.flightcore.ReturnHomeSafety
+import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
 import mx.com.nexusio.fly.drone.settings.PendingDroneRestore
+import mx.com.nexusio.fly.drone.settings.RestoreCoordinator
 import mx.com.nexusio.fly.drone.settings.RestoreRecorder
 import mx.com.nexusio.fly.drone.settings.SavedValue
 import mx.com.nexusio.fly.drone.settings.SettingIds
@@ -13,6 +15,7 @@ import dji.sdk.keyvalue.value.flightcontroller.FailsafeAction
 import dji.sdk.keyvalue.value.flightcontroller.GoHomePathMode
 import dji.v5.common.callback.CommonCallbacks
 import dji.v5.common.error.IDJIError
+import android.util.Log
 import dji.v5.manager.KeyManager
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -150,8 +153,13 @@ class ReturnHomeHeightController(private val port: ReturnHomePort) {
 }
 
 /** [ReturnHomePort] sobre las claves del controlador de vuelo de DJI MSDK v5, guardando los valores previos en [store]. */
-class DjiReturnHomePort(private val store: PendingDroneRestore) : ReturnHomePort {
-    private val recorder = RestoreRecorder(store) { read(KeyTools.createKey(FlightControllerKey.KeySerialNumber)) }
+class DjiReturnHomePort(
+    private val store: PendingDroneRestore,
+    coordinator: RestoreCoordinator = DroneRestoreProvider.coordinator,
+) : ReturnHomePort {
+    private val recorder = RestoreRecorder(store, coordinator, log = { Log.w("DjiReturnHomePort", it) }) {
+        read(KeyTools.createKey(FlightControllerKey.KeySerialNumber))
+    }
 
     class DjiReturnHomeException(error: IDJIError) : Exception(error.description())
 

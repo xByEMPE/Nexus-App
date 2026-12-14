@@ -19,7 +19,7 @@ class RestoreRecorderTest {
 
     @Test
     fun serialUnknown_noRecord_writeHappens() = runBlocking {
-        val r = RestoreRecorder(store) { null }
+        val r = RestoreRecorder(store, RestoreCoordinator()) { null }
         var written: Int? = null
         r.change("x", { 5 }, { written = it }, 9) { SavedValue.IntV(it) }
         assertNull(store.pending())
@@ -29,7 +29,7 @@ class RestoreRecorderTest {
     @Test
     fun serialRetriedAfterFailure() = runBlocking {
         var serial: String? = ""
-        val r = RestoreRecorder(store) { serial }
+        val r = RestoreRecorder(store, RestoreCoordinator()) { serial }
         r.change("x", { 5 }, { }, 9) { SavedValue.IntV(it) }
         assertNull(store.pending())
         serial = "S1"
@@ -39,7 +39,7 @@ class RestoreRecorderTest {
 
     @Test
     fun unknownEnum_notRecorded() = runBlocking {
-        val r = RestoreRecorder(store) { "S1" }
+        val r = RestoreRecorder(store, RestoreCoordinator()) { "S1" }
         var written = false
         r.change("e", { E.UNKNOWN }, { written = true }, E.A) { RestoreRecorder.enumSaved(it) }
         assertNull(store.pending())
@@ -48,7 +48,7 @@ class RestoreRecorderTest {
 
     @Test
     fun firstRecordThenWriteFails_idRemoved() = runBlocking {
-        val r = RestoreRecorder(store) { "S1" }
+        val r = RestoreRecorder(store, RestoreCoordinator()) { "S1" }
         try {
             r.change("x", { 5 }, { throw IllegalStateException("no") }, 9) { SavedValue.IntV(it) }
             throw AssertionError("debía lanzar")
@@ -60,7 +60,7 @@ class RestoreRecorderTest {
     @Test
     fun alreadyPendingEntry_keptWhenWriteFails() = runBlocking {
         store.recordIfFirst("S1", "x", SavedValue.IntV(1))
-        val r = RestoreRecorder(store) { "S1" }
+        val r = RestoreRecorder(store, RestoreCoordinator()) { "S1" }
         try {
             r.change("x", { 5 }, { throw IllegalStateException("no") }, 9) { SavedValue.IntV(it) }
         } catch (_: IllegalStateException) {
@@ -70,7 +70,7 @@ class RestoreRecorderTest {
 
     @Test
     fun secondCallSameId_noRead() = runBlocking {
-        val r = RestoreRecorder(store) { "S1" }
+        val r = RestoreRecorder(store, RestoreCoordinator()) { "S1" }
         var reads = 0
         r.change("x", { reads++; 5 }, { }, 9) { SavedValue.IntV(it) }
         r.change("x", { reads++; 6 }, { }, 10) { SavedValue.IntV(it) }

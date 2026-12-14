@@ -1,5 +1,9 @@
 package mx.com.nexusio.fly.drone.settings
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,6 +38,7 @@ data class Pending(val aircraftSerial: String, val entries: List<Pair<String, Sa
 
 class PendingDroneRestore(private val storage: RestoreStorage) {
 
+    @Synchronized
     fun recordIfFirst(aircraftSerial: String, settingId: String, previous: SavedValue) {
         val current = read()
         if (current != null && current.aircraftSerial != aircraftSerial) return
@@ -42,14 +47,22 @@ class PendingDroneRestore(private val storage: RestoreStorage) {
         write(Pending(aircraftSerial, entries + (settingId to previous)))
     }
 
+    @Synchronized
     fun pending(): Pending? = read()
 
+    /** [settingId] está pendiente para el dron [aircraftSerial]. */
+    @Synchronized
+    fun has(aircraftSerial: String, settingId: String): Boolean =
+        read()?.let { p -> p.aircraftSerial == aircraftSerial && p.entries.any { it.first == settingId } } == true
+
+    @Synchronized
     fun remove(settingIds: Collection<String>) {
         val current = read() ?: return
         val left = current.entries.filter { it.first !in settingIds }
         write(if (left.isEmpty()) null else current.copy(entries = left))
     }
 
+    @Synchronized
     fun isEmpty(): Boolean = read() == null
 
     private fun read(): Pending? = try {
@@ -99,21 +112,35 @@ interface DroneRestorePort {
     suspend fun write(settingId: String, value: SavedValue)
 }
 
-enum class RestoreOutcome { NOTHING, APPLIED, PARTIAL, IN_FLIGHT, OTHER_AIRCRAFT, NO_DRONE }
+enum class RestoreOutcome { NOTHING, APPLIED, PARTIAL, IN_FLIGHT, OTHER_AIRCRAFT, NO_DRONE, MISSION_ACTIVE }
 
-class DroneRestorer(private val store: PendingDroneRestore, private val port: DroneRestorePort) {
+/**
+ * Aplica la restauración pendiente con el dron en tierra. Corre bajo el cerrojo de [coordinator] y sin cancelación:
+ * una vez empezada termina (cada llamada al dron va acotada a [timeoutMs]) y siempre quita de lo pendiente lo que sí
+ * escribió.
+ */
+class DroneRestorer(
+    private val store: PendingDroneRestore,
+    private val port: DroneRestorePort,
+    private val coordinator: RestoreCoordinator,
+    private val timeoutMs: Long = DRONE_TIMEOUT_MS,
+) {
 
     private val lastIds = setOf(
         SettingIds.HEIGHT_LIMIT, SettingIds.DISTANCE_LIMIT, SettingIds.DISTANCE_LIMIT_ENABLED
     )
 
-    suspend fun restoreIfLanded(): RestoreOutcome {
+    suspend fun restoreIfLanded(): RestoreOutcome = withContext(NonCancellable) {
+        coordinator.withLock { restoreLocked() }
+    }
+
+    private suspend fun restoreLocked(): RestoreOutcome {
         val pending = store.pending() ?: return RestoreOutcome.NOTHING
-        val flying = try { port.isFlying() } catch (_: Exception) { null }
-            ?: return RestoreOutcome.NO_DRONE
+        // Una pantalla de misión abierta manda: lo que fijó no se deshace hasta que se cierre.
+        if (coordinator.missionActive) return RestoreOutcome.MISSION_ACTIVE
+        val flying = droneCall(timeoutMs) { port.isFlying() } ?: return RestoreOutcome.NO_DRONE
         if (flying) return RestoreOutcome.IN_FLIGHT
-        val serial = try { port.aircraftSerial() } catch (_: Exception) { null }
-            ?: return RestoreOutcome.NO_DRONE
+        val serial = droneCall(timeoutMs) { port.aircraftSerial() } ?: return RestoreOutcome.NO_DRONE
         if (serial != pending.aircraftSerial) return RestoreOutcome.OTHER_AIRCRAFT
 
         // Orden inverso; los límites al final (DJI rechaza una altura máxima menor que la RTH actual).
@@ -121,17 +148,22 @@ class DroneRestorer(private val store: PendingDroneRestore, private val port: Dr
         val ordered = reversed.filter { it.first !in lastIds } + reversed.filter { it.first in lastIds }
         val done = mutableListOf<String>()
         var failed = false
-        for ((id, value) in ordered) {
-            try {
-                port.write(id, value)
-                done += id
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                failed = true
+        try {
+            for ((id, value) in ordered) {
+                if (write(id, value)) done += id else failed = true
             }
+        } finally {
+            store.remove(done)
         }
-        store.remove(done)
         return if (failed) RestoreOutcome.PARTIAL else RestoreOutcome.APPLIED
+    }
+
+    /** true si el dron confirmó la escritura; false si la rechazó o no respondió a tiempo (queda pendiente). */
+    private suspend fun write(id: String, value: SavedValue): Boolean = try {
+        withTimeoutOrNull(timeoutMs) { port.write(id, value); true } ?: false
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
     }
 }

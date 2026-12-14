@@ -30,6 +30,7 @@ import mx.com.nexusio.fly.drone.onestop.DjiObstacleAvoidancePort
 import mx.com.nexusio.fly.drone.onestop.DjiReturnHomePort
 import mx.com.nexusio.fly.drone.onestop.ObstacleAvoidanceSetup
 import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
+import mx.com.nexusio.fly.drone.settings.MissionLease
 import mx.com.nexusio.fly.license.LicenseMessages
 import mx.com.nexusio.fly.license.LicensingProvider
 import mx.com.nexusio.fly.license.StartDecision
@@ -96,6 +97,8 @@ class FlightActivity : AppCompatActivity() {
 
     private var bladeLength: Float = 0f
     private var isThreeStop: Boolean = false
+    /** Three Stop abierto como misión activa (ver [mx.com.nexusio.fly.drone.settings.RestoreCoordinator]). */
+    private var missionLease: MissionLease? = null
     private var selectedBladeId: String = ""
     private var bladeLetter: String = ""
     private var hasIdPhoto: Boolean = false
@@ -185,6 +188,8 @@ class FlightActivity : AppCompatActivity() {
         flightLog.start()
 
         if (isThreeStop) {
+            // Misión activa: ninguna restauración deshace el failsafe y la evasión de Three Stop hasta cerrar.
+            missionLease = DroneRestoreProvider.coordinator.acquireMission()
             configurarBotonPrincipal()
             configurarBotonGimbal()
             escucharEstadoMotores()
@@ -903,6 +908,8 @@ class FlightActivity : AppCompatActivity() {
         PerceptionManager.getInstance().removeObstacleDataListener(obstacleDataListener)
         KeyManager.getInstance().cancelListen(this)
         flightLog.stop()
+        missionLease?.release()
+        missionLease = null
         if (isThreeStop) {
             val restorer = DroneRestoreProvider.restorer(applicationContext)
             CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {

@@ -8,7 +8,10 @@ import dji.v5.manager.aircraft.perception.PerceptionManager
 import dji.v5.manager.aircraft.perception.data.ObstacleAvoidanceType
 import dji.v5.manager.aircraft.perception.data.PerceptionDirection
 import dji.v5.manager.KeyManager
+import android.util.Log
+import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
 import mx.com.nexusio.fly.drone.settings.PendingDroneRestore
+import mx.com.nexusio.fly.drone.settings.RestoreCoordinator
 import mx.com.nexusio.fly.drone.settings.RestoreRecorder
 import mx.com.nexusio.fly.drone.settings.SavedValue
 import mx.com.nexusio.fly.drone.settings.SettingIds
@@ -81,9 +84,12 @@ object ObstacleAvoidanceSetup {
  * [ObstacleAvoidancePort] sobre `PerceptionManager` de DJI MSDK v5. Antes de cambiar cada ajuste graba su valor previo
  * en [store] (restauración pendiente, que se aplica con el dron en tierra).
  */
-class DjiObstacleAvoidancePort(private val store: PendingDroneRestore) : ObstacleAvoidancePort {
+class DjiObstacleAvoidancePort(
+    private val store: PendingDroneRestore,
+    coordinator: RestoreCoordinator = DroneRestoreProvider.coordinator,
+) : ObstacleAvoidancePort {
     private val pm get() = PerceptionManager.getInstance()
-    private val recorder = RestoreRecorder(store) { readSerial() }
+    private val recorder = RestoreRecorder(store, coordinator, log = { Log.w("DjiObstacleAvoidancePort", it) }) { readSerial() }
 
     class DjiAvoidanceException(error: IDJIError) : Exception(error.description())
 

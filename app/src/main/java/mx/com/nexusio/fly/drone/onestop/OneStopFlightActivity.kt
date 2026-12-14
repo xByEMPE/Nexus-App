@@ -1,6 +1,7 @@
 package mx.com.nexusio.fly.drone.onestop
 
 import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
+import mx.com.nexusio.fly.drone.settings.MissionLease
 import mx.com.nexusio.fly.drone.settings.MissionLimits
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -223,11 +224,16 @@ class OneStopFlightActivity : AppCompatActivity() {
         }
     }
 
+    /** Esta pantalla como misión activa (ver [mx.com.nexusio.fly.drone.settings.RestoreCoordinator]). */
+    private var missionLease: MissionLease? = null
+
     // Tiempo de vuelo automático (despegue->aterrizaje) a la cola que sube al servidor.
     private val flightLog by lazy { FlightLogRecorder(this, intent.getStringExtra("PROJECT_ID"), intent.getStringExtra("ASSET_ID")) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Misión activa desde ya: ninguna restauración deshace lo que esta pantalla fije hasta que se cierre.
+        missionLease = DroneRestoreProvider.coordinator.acquireMission()
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN)
         supportActionBar?.hide()
@@ -1506,7 +1512,9 @@ class OneStopFlightActivity : AppCompatActivity() {
             plan?.id?.let { id -> runCatching { WaypointMissionManager.getInstance().stopMission(id, null) } }
         }
         // Se restaura al cerrar la pantalla (también tras terminar la misión, que la cierra); tras abortar se sigue en el
-        // One Stop con sus ajustes para volver a medir.
+        // One Stop con sus ajustes para volver a medir. Primero se suelta la misión activa, si no la restauración no escribe.
+        missionLease?.release()
+        missionLease = null
         restaurarDron()
         scope.cancel()
     }
