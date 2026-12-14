@@ -331,8 +331,9 @@ class OneStopFlightActivity : AppCompatActivity() {
     }
 
     /**
-     * Al salir del One Stop: devuelve el dron a como estaba (cámara: lente, zoom, tamaño de foto, corrección de
-     * distorsión, obturador y exposición; y la evasión de obstáculos) para que el método Three Stop no herede nada.
+     * Al salir del One Stop: devuelve la cámara a como estaba (lente, zoom, tamaño de foto, corrección de distorsión,
+     * obturador y exposición). La evasión de obstáculos y la vuelta a casa ya no se restauran aquí: sus valores previos
+     * quedan en la restauración pendiente (Task 6 conecta el restaurador, que los aplica con el dron en tierra).
      */
     private fun restaurarDron() {
         manualExposureActive = false

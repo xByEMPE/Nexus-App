@@ -9,6 +9,7 @@ import dji.v5.manager.aircraft.perception.data.ObstacleAvoidanceType
 import dji.v5.manager.aircraft.perception.data.PerceptionDirection
 import dji.v5.manager.KeyManager
 import mx.com.nexusio.fly.drone.settings.PendingDroneRestore
+import mx.com.nexusio.fly.drone.settings.RestoreRecorder
 import mx.com.nexusio.fly.drone.settings.SavedValue
 import mx.com.nexusio.fly.drone.settings.SettingIds
 import kotlin.coroutines.resume
@@ -75,7 +76,7 @@ object ObstacleAvoidanceSetup {
  */
 class DjiObstacleAvoidancePort(private val store: PendingDroneRestore) : ObstacleAvoidancePort {
     private val pm get() = PerceptionManager.getInstance()
-    private var serial: String? = null
+    private val recorder = RestoreRecorder(store) { readSerial() }
 
     class DjiAvoidanceException(error: IDJIError) : Exception(error.description())
 
@@ -91,42 +92,33 @@ class DjiObstacleAvoidancePort(private val store: PendingDroneRestore) : Obstacl
         AvoidanceDirection.HORIZONTAL -> "horizontal"
     }
 
-    override suspend fun setBrakeMode() {
-        record(SettingIds.AVOID_TYPE, param<ObstacleAvoidanceType> { pm.getObstacleAvoidanceType(it) }) { SavedValue.EnumV(it.name) }
-        completion { pm.setObstacleAvoidanceType(ObstacleAvoidanceType.BRAKE, it) }
-    }
+    override suspend fun setBrakeMode() = recorder.change(
+        SettingIds.AVOID_TYPE,
+        read = { param<ObstacleAvoidanceType> { pm.getObstacleAvoidanceType(it) } },
+        write = { v -> completion { pm.setObstacleAvoidanceType(v, it) } },
+        value = ObstacleAvoidanceType.BRAKE,
+    ) { RestoreRecorder.enumSaved(it) }
 
-    override suspend fun setEnabled(direction: AvoidanceDirection, enabled: Boolean) {
-        record(
-            SettingIds.avoidEnabled(direction.settingDir()),
-            param<Boolean> { pm.getObstacleAvoidanceEnabled(direction.toDji(), it) },
-        ) { SavedValue.BoolV(it) }
-        completion { pm.setObstacleAvoidanceEnabled(enabled, direction.toDji(), it) }
-    }
+    override suspend fun setEnabled(direction: AvoidanceDirection, enabled: Boolean) = recorder.change(
+        SettingIds.avoidEnabled(direction.settingDir()),
+        read = { param<Boolean> { pm.getObstacleAvoidanceEnabled(direction.toDji(), it) } },
+        write = { v -> completion { pm.setObstacleAvoidanceEnabled(v, direction.toDji(), it) } },
+        value = enabled,
+    ) { SavedValue.BoolV(it) }
 
-    override suspend fun setBrakingDistance(direction: AvoidanceDirection, meters: Double) {
-        record(
-            SettingIds.avoidBraking(direction.settingDir()),
-            param<Double> { pm.getObstacleAvoidanceBrakingDistance(direction.toDji(), it) },
-        ) { SavedValue.DoubleV(it) }
-        completion { pm.setObstacleAvoidanceBrakingDistance(meters, direction.toDji(), it) }
-    }
+    override suspend fun setBrakingDistance(direction: AvoidanceDirection, meters: Double) = recorder.change(
+        SettingIds.avoidBraking(direction.settingDir()),
+        read = { param<Double> { pm.getObstacleAvoidanceBrakingDistance(direction.toDji(), it) } },
+        write = { v -> completion { pm.setObstacleAvoidanceBrakingDistance(v, direction.toDji(), it) } },
+        value = meters,
+    ) { SavedValue.DoubleV(it) }
 
-    override suspend fun setWarningDistance(direction: AvoidanceDirection, meters: Double) {
-        record(
-            SettingIds.avoidWarning(direction.settingDir()),
-            param<Double> { pm.getObstacleAvoidanceWarningDistance(direction.toDji(), it) },
-        ) { SavedValue.DoubleV(it) }
-        completion { pm.setObstacleAvoidanceWarningDistance(meters, direction.toDji(), it) }
-    }
-
-    /** Graba el valor previo si se pudo leer (si no, la escritura sigue sin restauración para ese ajuste). */
-    private suspend fun <T : Any> record(id: String, previous: T?, toSaved: (T) -> SavedValue) {
-        if (previous == null) return
-        store.recordIfFirst(aircraftSerial(), id, toSaved(previous))
-    }
-
-    private suspend fun aircraftSerial(): String = serial ?: (readSerial() ?: "").also { serial = it }
+    override suspend fun setWarningDistance(direction: AvoidanceDirection, meters: Double) = recorder.change(
+        SettingIds.avoidWarning(direction.settingDir()),
+        read = { param<Double> { pm.getObstacleAvoidanceWarningDistance(direction.toDji(), it) } },
+        write = { v -> completion { pm.setObstacleAvoidanceWarningDistance(v, direction.toDji(), it) } },
+        value = meters,
+    ) { SavedValue.DoubleV(it) }
 
     private suspend fun readSerial(): String? = suspendCancellableCoroutine { cont ->
         KeyManager.getInstance().getValue(

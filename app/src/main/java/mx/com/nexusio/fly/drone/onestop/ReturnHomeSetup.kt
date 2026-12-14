@@ -2,6 +2,7 @@ package mx.com.nexusio.fly.drone.onestop
 
 import mx.com.nexusio.fly.drone.onestop.flightcore.ReturnHomeSafety
 import mx.com.nexusio.fly.drone.settings.PendingDroneRestore
+import mx.com.nexusio.fly.drone.settings.RestoreRecorder
 import mx.com.nexusio.fly.drone.settings.SavedValue
 import mx.com.nexusio.fly.drone.settings.SettingIds
 import dji.sdk.keyvalue.key.DJIKey
@@ -147,7 +148,7 @@ class ReturnHomeHeightController(private val port: ReturnHomePort) {
 
 /** [ReturnHomePort] sobre las claves del controlador de vuelo de DJI MSDK v5, guardando los valores previos en [store]. */
 class DjiReturnHomePort(private val store: PendingDroneRestore) : ReturnHomePort {
-    private var serial: String? = null
+    private val recorder = RestoreRecorder(store) { read(KeyTools.createKey(FlightControllerKey.KeySerialNumber)) }
 
     class DjiReturnHomeException(error: IDJIError) : Exception(error.description())
 
@@ -167,11 +168,11 @@ class DjiReturnHomePort(private val store: PendingDroneRestore) : ReturnHomePort
 
     override suspend fun setFailsafe(action: String) = change(
         SettingIds.FAILSAFE, KeyTools.createKey(FlightControllerKey.KeyFailsafeAction), FailsafeAction.valueOf(action),
-    ) { SavedValue.EnumV(it.name) }
+    ) { RestoreRecorder.enumSaved(it) }
 
     override suspend fun setFixedHeightPath() = change(
         SettingIds.RTH_PATH, KeyTools.createKey(FlightControllerKey.KeyGoHomePathMode), GoHomePathMode.HEIGHT_FIXED,
-    ) { SavedValue.EnumV(it.name) }
+    ) { RestoreRecorder.enumSaved(it) }
 
     override suspend fun setRthHeight(meters: Int) = change(
         SettingIds.RTH_HEIGHT, KeyTools.createKey(FlightControllerKey.KeyGoHomeHeight), meters,
@@ -217,14 +218,8 @@ class DjiReturnHomePort(private val store: PendingDroneRestore) : ReturnHomePort
         )
     }
 
-    /** Graba el valor previo (si se pudo leer) antes de escribir; si no se pudo leer, igual se escribe. */
-    private suspend fun <T : Any> change(id: String, key: DJIKey<T>, value: T, toSaved: (T) -> SavedValue) {
-        read(key)?.let { store.recordIfFirst(aircraftSerial(), id, toSaved(it)) }
-        write(key, value)
-    }
-
-    private suspend fun aircraftSerial(): String =
-        serial ?: (read(KeyTools.createKey(FlightControllerKey.KeySerialNumber)) ?: "").also { serial = it }
+    private suspend fun <T : Any> change(id: String, key: DJIKey<T>, value: T, toSaved: (T) -> SavedValue?) =
+        recorder.change(id, read = { read(key) }, write = { v -> write(key, v) }, value = value, toSaved = toSaved)
 
     private suspend fun <T> read(key: DJIKey<T>): T? = suspendCancellableCoroutine { cont ->
         KeyManager.getInstance().getValue(key, object : CommonCallbacks.CompletionCallbackWithParam<T> {
