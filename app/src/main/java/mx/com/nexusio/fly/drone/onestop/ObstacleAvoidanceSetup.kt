@@ -42,6 +42,13 @@ object ObstacleAvoidanceSetup {
         DirectionSetting(AvoidanceDirection.HORIZONTAL, brakingM = 3.0, warningM = 16.0),
     )
 
+    /** Three Stop: freno horizontal corto (2.5 m) porque trabaja a 3.8 m de la pala; arriba/abajo igual que One Stop. */
+    val THREE_STOP = listOf(
+        DirectionSetting(AvoidanceDirection.HORIZONTAL, brakingM = 2.5, warningM = 16.0),
+        DirectionSetting(AvoidanceDirection.UPWARD, brakingM = 3.0, warningM = 10.0),
+        DirectionSetting(AvoidanceDirection.DOWNWARD, brakingM = 3.0, warningM = 10.0),
+    )
+
     /** Un paso que el dron rechazó, con el motivo. */
     data class Failure(val step: String, val message: String)
 

@@ -33,6 +33,20 @@ class ObstacleAvoidanceSetupTest {
     }
 
     @Test
+    fun threeStop_appliesBrakeWithShortHorizontal() {
+        val port = FakePort()
+        val failures = runBlocking { ObstacleAvoidanceSetup.apply(port, ObstacleAvoidanceSetup.THREE_STOP) }
+        assertTrue(failures.isEmpty())
+        assertTrue("BRAKE" in port.calls)
+        assertTrue("HORIZONTAL braking=2.5" in port.calls)
+        assertTrue("HORIZONTAL warning=16.0" in port.calls)
+        assertTrue("UPWARD braking=3.0" in port.calls)
+        assertTrue("UPWARD warning=10.0" in port.calls)
+        assertTrue("DOWNWARD braking=3.0" in port.calls)
+        assertTrue("DOWNWARD warning=10.0" in port.calls)
+    }
+
+    @Test
     fun aRejectedStepIsReportedAndTheRestIsStillApplied() {
         val port = FakePort(failOn = setOf("DOWNWARD braking=3.0"))
         val failures = runBlocking { ObstacleAvoidanceSetup.apply(port) }

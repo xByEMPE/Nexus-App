@@ -20,6 +20,16 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import mx.com.nexusio.fly.R
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import mx.com.nexusio.fly.drone.onestop.DjiObstacleAvoidancePort
+import mx.com.nexusio.fly.drone.onestop.DjiReturnHomePort
+import mx.com.nexusio.fly.drone.onestop.ObstacleAvoidanceSetup
+import mx.com.nexusio.fly.drone.settings.DroneRestoreProvider
 import mx.com.nexusio.fly.license.LicenseMessages
 import mx.com.nexusio.fly.license.LicensingProvider
 import mx.com.nexusio.fly.license.StartDecision
@@ -497,9 +507,26 @@ class FlightActivity : AppCompatActivity() {
     // ESCUCHADOR DE JOYSTICKS Y SEGURIDAD
     // ==========================================
     private fun aplicarSeguridadObligatoria() {
-        val failsafeKey = KeyTools.createKey(FlightControllerKey.KeyFailsafeAction)
-        KeyManager.getInstance().setValue(failsafeKey, FailsafeAction.HOVER, null)
+        lifecycleScope.launch {
+            val failures = ArrayList<String>()
+            try {
+                returnHomePort.setFailsafe("HOVER")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += "failsafe HOVER"
+            }
+            val avoidance = ObstacleAvoidanceSetup.apply(avoidancePort, ObstacleAvoidanceSetup.THREE_STOP)
+            if (avoidance.any { it.step.startsWith("HORIZONTAL braking") }) {
+                mostrarToast("El dron no acepta frenar a 2.5 m: Three Stop trabaja a 3.8 m de la pala")
+            } else if (failures.isNotEmpty() || avoidance.isNotEmpty()) {
+                mostrarToast("El dron rechazó: " + (failures + avoidance.map { it.step }).joinToString(", "))
+            }
+        }
     }
+
+    private val returnHomePort by lazy { DjiReturnHomePort(DroneRestoreProvider.store(this)) }
+    private val avoidancePort by lazy { DjiObstacleAvoidancePort(DroneRestoreProvider.store(this)) }
 
     private fun procesarJoystick(stickValue: Double, isYaw: Boolean = false): Double {
         val deadband = 30.0
@@ -876,5 +903,11 @@ class FlightActivity : AppCompatActivity() {
         PerceptionManager.getInstance().removeObstacleDataListener(obstacleDataListener)
         KeyManager.getInstance().cancelListen(this)
         flightLog.stop()
+        if (isThreeStop) {
+            val restorer = DroneRestoreProvider.restorer(applicationContext)
+            CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+                try { restorer.restoreIfLanded() } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+            }
+        }
     }
 }
