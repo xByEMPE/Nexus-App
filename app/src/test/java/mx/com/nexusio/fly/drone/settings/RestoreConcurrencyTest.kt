@@ -135,6 +135,26 @@ class RestoreConcurrencyTest {
         assertEquals(RestoreOutcome.APPLIED, restorer.restoreIfLanded())
     }
 
+    @Test
+    fun leaseAcquiredMidRestore_stopsFurtherWrites_restStaysPending() = runTest {
+        store.recordIfFirst("SN1", SettingIds.HEIGHT_LIMIT, SavedValue.IntV(120))
+        store.recordIfFirst("SN1", SettingIds.RTH_HEIGHT, SavedValue.IntV(60))
+        store.recordIfFirst("SN1", fs, ev("GOHOME"))
+        port.gate(fs)                                  // primera escritura (orden inverso): FAILSAFE, detenida
+        val restore = async { restorer.restoreIfLanded() }
+        runCurrent()
+        coord.acquireMission()                         // se abre otra misión entre dos escrituras
+        port.open(fs)
+        advanceUntilIdle()
+
+        assertEquals(RestoreOutcome.MISSION_ACTIVE, restore.await())
+        assertEquals(listOf(fs), port.writes)          // la que ya estaba en curso termina; ninguna más
+        assertEquals(
+            listOf(SettingIds.HEIGHT_LIMIT, SettingIds.RTH_HEIGHT),
+            store.pending("SN1")?.entries?.map { it.first },
+        )
+    }
+
     // ---------- C1: la tienda manda, no la memoria del recorder ----------
 
     @Test

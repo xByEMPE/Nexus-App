@@ -191,14 +191,25 @@ class DroneRestorer(
         val ordered = reversed.filter { it.first !in lastIds } + reversed.filter { it.first in lastIds }
         val done = mutableListOf<String>()
         var failed = false
+        var interrupted = false
         try {
             for ((id, value) in ordered) {
+                // Si se abrió una misión a mitad (p. ej. otro One Stop), ya está fijando sus ajustes: no se escribe
+                // nada más encima. Lo que falta queda pendiente y se restaurará al cerrar esa misión.
+                if (coordinator.missionActive) {
+                    interrupted = true
+                    break
+                }
                 if (write(id, value)) done += id else failed = true
             }
         } finally {
             store.remove(serial, done)
         }
-        return if (failed) RestoreOutcome.PARTIAL else RestoreOutcome.APPLIED
+        return when {
+            interrupted -> RestoreOutcome.MISSION_ACTIVE
+            failed -> RestoreOutcome.PARTIAL
+            else -> RestoreOutcome.APPLIED
+        }
     }
 
     /** true si el dron confirmó la escritura; false si la rechazó o no respondió a tiempo (queda pendiente). */

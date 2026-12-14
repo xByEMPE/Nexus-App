@@ -527,8 +527,13 @@ class FlightActivity : AppCompatActivity() {
             val avoidance = ObstacleAvoidanceSetup.apply(avoidancePort, settings)
             val steps = ObstacleAvoidanceSetup.stepCount(settings)
             // Lo que de verdad quedó: el dron puede aceptar el valor y aun así frenar más lejos.
-            val brakingM = if (ThreeStopSetupReport.allFailed(failsafeFailed, avoidance, steps)) null
-                else avoidancePort.brakingDistance(AvoidanceDirection.HORIZONTAL)
+            val brakingM = if (ThreeStopSetupReport.allFailed(failsafeFailed, avoidance, steps)) null else try {
+                avoidancePort.brakingDistance(AvoidanceDirection.HORIZONTAL)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null // sin lectura se omite la comprobación del freno leído
+            }
             val lines = ThreeStopSetupReport.lines(
                 failsafeFailed, avoidance, steps, brakingM,
                 restoreUnrecorded = avoidancePort.restoreUnrecorded || returnHomePort.restoreUnrecorded,
