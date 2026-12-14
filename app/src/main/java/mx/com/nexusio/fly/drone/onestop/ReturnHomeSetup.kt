@@ -47,8 +47,11 @@ interface ReturnHomePort {
         throw UnsupportedOperationException("height limit not supported")
     }
 
-    /** (activado, metros) del límite de distancia, o null si no responde. */
-    suspend fun distanceLimit(): Pair<Boolean, Int>? {
+    /**
+     * (activado, metros) del límite de distancia. null solo si no se puede leer si está activado; los metros son null si
+     * no se pueden leer (con el límite desactivado no hacen falta).
+     */
+    suspend fun distanceLimit(): Pair<Boolean, Int?>? {
         throw UnsupportedOperationException("distance limit not supported")
     }
 
@@ -191,10 +194,9 @@ class DjiReturnHomePort(private val store: PendingDroneRestore) : ReturnHomePort
         SettingIds.HEIGHT_LIMIT, KeyTools.createKey(FlightControllerKey.KeyHeightLimit), m,
     ) { SavedValue.IntV(it) }
 
-    override suspend fun distanceLimit(): Pair<Boolean, Int>? {
+    override suspend fun distanceLimit(): Pair<Boolean, Int?>? {
         val enabled = read(KeyTools.createKey(FlightControllerKey.KeyDistanceLimitEnabled)) ?: return null
-        val m = read(KeyTools.createKey(FlightControllerKey.KeyDistanceLimit)) ?: return null
-        return enabled to m
+        return enabled to read(KeyTools.createKey(FlightControllerKey.KeyDistanceLimit))
     }
 
     override suspend fun distanceLimitRange(): IntRange? {

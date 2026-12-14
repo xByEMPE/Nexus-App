@@ -9,7 +9,7 @@ class MissionLimitsSetupTest {
     private class FakePort(
         var height: Int? = 300,
         var heightRange: IntRange? = 20..500,
-        var distance: Pair<Boolean, Int>? = true to 500,
+        var distance: Pair<Boolean, Int?>? = true to 500,
         var distanceRange: IntRange? = 15..8000,
         val failHeightWrite: Boolean = false,
         val distanceUnsupported: Boolean = false,
@@ -26,7 +26,7 @@ class MissionLimitsSetupTest {
             writes += "height $m"
             height = m
         }
-        override suspend fun distanceLimit(): Pair<Boolean, Int>? {
+        override suspend fun distanceLimit(): Pair<Boolean, Int?>? {
             if (distanceUnsupported) throw UnsupportedOperationException("distance limit not supported")
             return distance
         }
@@ -97,6 +97,20 @@ class MissionLimitsSetupTest {
     @Test
     fun distance_unreadable_failed_noWrite() = runBlocking {
         val port = FakePort(distance = null)
+        assertEquals(LimitOutcome.Failed("No se pudo leer el límite del dron"), MissionLimitsSetup.ensureDistance(port, 180))
+        assertTrue(port.writes.isEmpty())
+    }
+
+    @Test
+    fun distance_disabled_valueUnreadable_enough() = runBlocking {
+        val port = FakePort(distance = false to null)
+        assertEquals(LimitOutcome.Enough, MissionLimitsSetup.ensureDistance(port, 300))
+        assertTrue(port.writes.isEmpty())
+    }
+
+    @Test
+    fun distance_enabled_valueUnreadable_failed_noWrite() = runBlocking {
+        val port = FakePort(distance = true to null)
         assertEquals(LimitOutcome.Failed("No se pudo leer el límite del dron"), MissionLimitsSetup.ensureDistance(port, 180))
         assertTrue(port.writes.isEmpty())
     }

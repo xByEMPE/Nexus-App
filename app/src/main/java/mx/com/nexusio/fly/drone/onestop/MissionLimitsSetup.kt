@@ -36,6 +36,7 @@ object MissionLimitsSetup {
     suspend fun ensureDistance(port: ReturnHomePort, neededM: Int): LimitOutcome = guarded {
         val (enabled, current) = port.distanceLimit() ?: return@guarded LimitOutcome.Failed(UNREADABLE)
         if (!enabled) return@guarded LimitOutcome.Enough
+        if (current == null) return@guarded LimitOutcome.Failed(UNREADABLE)
         apply(MissionLimits.decide(neededM, current, port.distanceLimitRange())) { port.setDistanceLimit(it) }
     }
 
