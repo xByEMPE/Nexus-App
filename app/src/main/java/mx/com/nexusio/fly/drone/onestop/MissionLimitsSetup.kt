@@ -24,13 +24,17 @@ sealed interface LimitOutcome {
  * margen). Nunca los baja ni activa o desactiva el límite de distancia; la restauración la hace el restaurador en tierra.
  */
 object MissionLimitsSetup {
+    /** Un límite que no se puede leer no se toca: escribir a ciegas podría bajar el que puso el piloto. */
+    const val UNREADABLE = "No se pudo leer el límite del dron"
+
     suspend fun ensureHeight(port: ReturnHomePort, neededM: Int): LimitOutcome = guarded {
-        apply(MissionLimits.decide(neededM, port.heightLimit(), port.heightLimitRange())) { port.setHeightLimit(it) }
+        val current = port.heightLimit() ?: return@guarded LimitOutcome.Failed(UNREADABLE)
+        apply(MissionLimits.decide(neededM, current, port.heightLimitRange())) { port.setHeightLimit(it) }
     }
 
     /** Con el límite de distancia desactivado no hay nada que subir. */
     suspend fun ensureDistance(port: ReturnHomePort, neededM: Int): LimitOutcome = guarded {
-        val (enabled, current) = port.distanceLimit() ?: (true to null)
+        val (enabled, current) = port.distanceLimit() ?: return@guarded LimitOutcome.Failed(UNREADABLE)
         if (!enabled) return@guarded LimitOutcome.Enough
         apply(MissionLimits.decide(neededM, current, port.distanceLimitRange())) { port.setDistanceLimit(it) }
     }

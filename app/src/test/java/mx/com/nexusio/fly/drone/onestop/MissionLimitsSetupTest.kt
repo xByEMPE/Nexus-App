@@ -86,4 +86,18 @@ class MissionLimitsSetupTest {
         assertTrue(MissionLimitsSetup.ensureDistance(port, 180) is LimitOutcome.Failed)
         assertTrue(port.writes.isEmpty())
     }
+
+    @Test
+    fun height_unreadable_failed_noWrite() = runBlocking {
+        val port = FakePort(height = null)
+        assertEquals(LimitOutcome.Failed("No se pudo leer el límite del dron"), MissionLimitsSetup.ensureHeight(port, 230))
+        assertTrue(port.writes.isEmpty())
+    }
+
+    @Test
+    fun distance_unreadable_failed_noWrite() = runBlocking {
+        val port = FakePort(distance = null)
+        assertEquals(LimitOutcome.Failed("No se pudo leer el límite del dron"), MissionLimitsSetup.ensureDistance(port, 180))
+        assertTrue(port.writes.isEmpty())
+    }
 }

@@ -162,6 +162,8 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
     /** Dueño propio del listen de KeyIsFlying, para cancelarlo en onPause sin tocar los demás listens de la activity. */
     private val flyingListenOwner = Any()
     private val restoreRunning = AtomicBoolean(false)
+    /** Una petición que llegó durante una restauración en curso (p. ej. aterrizó mientras se comprobaba): se repite. */
+    private val restoreRerun = AtomicBoolean(false)
     @Volatile private var resumed = false
 
     private val skyConditions = arrayOf(
@@ -1279,7 +1281,11 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
     }
 
     private fun restaurarAjustesSiEnTierra() {
-        if (!restoreRunning.compareAndSet(false, true)) return
+        if (!restoreRunning.compareAndSet(false, true)) {
+            restoreRerun.set(true)
+            // Si la que estaba en curso terminó justo entre las dos comprobaciones, nadie verá la marca: se recoge aquí.
+            if (restoreRunning.compareAndSet(false, true)) restoreRerun.set(false) else return
+        }
         val restorer = DroneRestoreProvider.restorer(this)
         CoroutineScope(Dispatchers.IO).launch {
             val outcome = try {
@@ -1289,6 +1295,7 @@ class MainActivity : AppCompatActivity(), SDKManagerCallback {
                 null
             } finally {
                 restoreRunning.set(false)
+                if (restoreRerun.getAndSet(false)) restaurarAjustesSiEnTierra()
             }
             Log.i(TAG, "Restauración de ajustes del dron: $outcome")
             val message = when (outcome) {
