@@ -320,7 +320,9 @@ class PilotConfigActivity : AppCompatActivity() {
                     val (turbina, estado, fecha) = getItem(position)!!
                     row.findViewById<TextView>(R.id.tv_history_turbine).text = turbina
                     row.findViewById<TextView>(R.id.tv_history_status).text = estado
-                    row.findViewById<TextView>(R.id.tv_history_date).text = fecha
+                    // El caché guarda el texto "null" cuando el servidor no tiene fecha de inspección.
+                    row.findViewById<TextView>(R.id.tv_history_date).text =
+                        if (fecha.isBlank() || fecha == "null") "Sin fecha" else fecha
                     return row
                 }
             }
