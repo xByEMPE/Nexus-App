@@ -82,6 +82,33 @@ class KmzCaptureTest {
         placemarks(MissionPlan("a", 1.0, listOf(w)), KmzAircraftInfo(gimbalSettleHoverS = settle)).single().actions
 
     @Test
+    fun everyPhotoWaitsForTheDroneToSettle() {
+        val aircraft = KmzAircraftInfo(gimbalSettleHoverS = 1.0, photoSettleHoverS = 1.0)
+        fun acts(w: PlannedWaypoint) = placemarks(MissionPlan("a", 1.0, listOf(w)), aircraft).single().actions
+        val shootOnly = PlannedAction(10.0, -20.0, takePhoto = true, rotateGimbal = false, rotateDroneYaw = false)
+        assertEquals(listOf("hover 1.00", "takePhoto"), acts(wp(shootOnly)))
+        // Barrido: una pausa antes de cada foto, nunca dos seguidas aunque también gire el gimbal.
+        val sweep = PlannedAction(10.0, -20.0, takePhoto = true, rotateGimbal = true, rotateDroneYaw = false)
+        assertEquals(listOf("gimbalRotate", "hover 1.00", "takePhoto", "gimbalRotate", "hover 1.00", "takePhoto"), acts(wp(sweep, sweep)))
+        // La pausa de exposición previa a la foto ya cumple: no se suma otra.
+        assertEquals(listOf("hover 2.00", "takePhoto"), acts(wp(shootOnly, hover = 2.0, before = true)))
+        // Sin foto no hay pausa.
+        assertEquals(listOf("gimbalRotate"), acts(wp(PlannedAction(10.0, -20.0, takePhoto = false, rotateGimbal = true, rotateDroneYaw = false))))
+    }
+
+    @Test
+    fun stoppingAtEveryPhotoHaltsAllInspectionWaypoints() {
+        val s = VirtualTurbineScene(GeoPoint(16.5, -95.0, 0.0), TurbineDimensions.SAMPLE, facingDeg = 180.0)
+        val m = mx.com.nexusio.fly.drone.onestop.flightcore.sim.VirtualPilot.pilotMeasurements(s)
+        val r = MissionPipeline.plan(m.getValue(TurbineMeasurementLocation.SPINNER)!!.droneLocation, m, s.dims, InspectionDefinition(),
+            BladeTwist.default(), CameraFov.default(), GimbalLimits(), rtkSetting = null, stopAtEach = true,
+            blade4 = ComponentIndex.B, blade12 = ComponentIndex.A, blade8 = ComponentIndex.C)
+        val p = MissionMapper.toMissionPlan("s", 1.0, r.waypoints)
+        for ((w, pw) in r.waypoints.zip(p.waypoints)) if (pw.takePhoto) assertTrue("wp ${w.index} dispara sin parar", pw.stop)
+        assertTrue(p.waypoints.count { it.takePhoto } > 100)
+    }
+
+    @Test
     fun matrice4eWaitsOneSecondAfterMovingTheGimbalBeforeThePhoto() {
         val moveAndShoot = wp(PlannedAction(10.0, -20.0, takePhoto = true, rotateGimbal = true, rotateDroneYaw = true))
         assertEquals(listOf("rotateYaw", "gimbalRotate", "hover 1.00", "takePhoto"), single(moveAndShoot, 1.0))

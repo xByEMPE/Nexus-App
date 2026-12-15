@@ -25,8 +25,7 @@ object MissionMapper {
                 hoverSeconds = w.pauseSeconds,
                 actions = acts,
                 speedMps = w.velocity,
-                // Como el original: solo se para al empezar y terminar cada recorrido, o si el plan lo pide;
-                // en el resto el dron pasa sin detenerse y la foto se dispara al llegar al punto.
+                // Se para donde el plan lo pide (Single Stop: en cada foto) y siempre al empezar y terminar cada recorrido.
                 stop = w.stop || w.isFirstInspectionPathPoint || w.isLastInspectionPathPoint,
                 hoverBeforePhoto = w.pauseTiming == PauseTiming.BEFORE,
             )

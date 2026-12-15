@@ -21,6 +21,8 @@ data class KmzAircraftInfo(
      * (`M4E_GIMBAL_SETTLE_HOVER` = 1 s); 0 = sin pausa.
      */
     val gimbalSettleHoverS: Double = 0.0,
+    /** Pausa (s) antes de CADA foto, con el dron ya detenido en el waypoint; 0 = sin pausa. */
+    val photoSettleHoverS: Double = 0.0,
 )
 
 /** Genera `wpmz/template.kml` + `wpmz/waylines.wpml` empaquetados en un KMZ para `pushKMZFileToAircraft`. */
@@ -161,17 +163,17 @@ object KmzWaylineWriter {
           <wpml:waypointTurnDampingDist>0</wpml:waypointTurnDampingDist>
         </wpml:waypointTurnParam>
         <wpml:useStraightLine>1</wpml:useStraightLine>""")
-        sb.append(actionGroup(i, w, aircraft.payloadLensIndex, aircraft.gimbalSettleHoverS))
+        sb.append(actionGroup(i, w, aircraft.payloadLensIndex, aircraft.gimbalSettleHoverS, aircraft.photoSettleHoverS))
         sb.append("\n      </Placemark>")
         return sb.toString()
     }
 
     /**
      * Un grupo secuencial por waypoint, en el orden del original (`WaypointMissionConverter.getWaypointActions`), por acción:
-     * giro del dron → gimbal → pausa previa a la foto (si toca) → pausa de estabilización del gimbal (si giró y hay foto)
+     * giro del dron → gimbal → pausa previa a la foto (si toca) → pausa de estabilización (gimbal que giró o dron que se detuvo)
      * → foto; al final, la pausa posterior.
      */
-    private fun actionGroup(i: Int, w: PlannedWaypoint, lensIndex: String, gimbalSettleS: Double): String {
+    private fun actionGroup(i: Int, w: PlannedWaypoint, lensIndex: String, gimbalSettleS: Double, photoSettleS: Double): String {
         val acts = w.actions.ifEmpty {
             listOf(PlannedAction(w.yawDeg, w.gimbalPitchDeg, w.takePhoto, rotateGimbal = true, rotateDroneYaw = false))
         }
@@ -204,8 +206,10 @@ object KmzWaylineWriter {
               <wpml:payloadPositionIndex>0</wpml:payloadPositionIndex>""")
             val beforeThisPhoto = pauseBefore && a.takePhoto
             if (beforeThisPhoto) action("hover", "\n              <wpml:hoverTime>${f2(w.hoverSeconds)}</wpml:hoverTime>")
-            if (gimbalSettleS > 0.0 && a.rotateGimbal && a.takePhoto && !beforeThisPhoto)
-                action("hover", "\n              <wpml:hoverTime>${f2(gimbalSettleS)}</wpml:hoverTime>")
+            // Una sola pausa antes de la foto: la mayor entre la de estabilizar el gimbal (si giró) y la de asentar el dron.
+            val settleS = maxOf(if (a.rotateGimbal) gimbalSettleS else 0.0, photoSettleS)
+            if (settleS > 0.0 && a.takePhoto && !beforeThisPhoto)
+                action("hover", "\n              <wpml:hoverTime>${f2(settleS)}</wpml:hoverTime>")
             if (a.takePhoto) action("takePhoto", """
               <wpml:payloadPositionIndex>0</wpml:payloadPositionIndex>
               <wpml:payloadLensIndex>$lensIndex</wpml:payloadLensIndex>

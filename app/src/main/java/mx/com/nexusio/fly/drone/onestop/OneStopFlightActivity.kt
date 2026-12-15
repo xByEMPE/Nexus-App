@@ -52,7 +52,11 @@ import mx.com.nexusio.fly.drone.onestop.flightcore.MissionMapper
 import mx.com.nexusio.fly.drone.onestop.flightcore.MissionPipeline
 import mx.com.nexusio.fly.drone.onestop.flightcore.MissionPlan
 import mx.com.nexusio.fly.drone.onestop.flightcore.MissionPlanningException
+import mx.com.nexusio.fly.drone.onestop.flightcore.ResumePlan
+import mx.com.nexusio.fly.drone.onestop.flightcore.ResumeState
 import mx.com.nexusio.fly.drone.onestop.flightcore.ReturnHomeSafety
+import mx.com.nexusio.fly.drone.onestop.flightcore.Vec3
+import mx.com.nexusio.fly.drone.onestop.flightcore.BladePosition
 import mx.com.nexusio.fly.drone.onestop.flightcore.SafetyLimits
 import mx.com.nexusio.fly.drone.onestop.flightcore.SignedMissionGateway
 import mx.com.nexusio.fly.drone.onestop.flightcore.TargetGeometry
@@ -135,6 +139,9 @@ class OneStopFlightActivity : AppCompatActivity() {
 
     // Cámara según el equipo (lente, obturador, exposición manual por escalones), como la app auditada
     private var captureProfile = CaptureProfile()
+    private val rtkMonitor = DjiRtkMonitor()
+    private var rtkOptIn = false
+    private var planUsesRtk = false
     private lateinit var cameraPort: CameraPort
     private var equipmentKey = ""
     private var exposureIndex = 0
@@ -202,6 +209,24 @@ class OneStopFlightActivity : AppCompatActivity() {
     private var photoRecord: PhotoRecord? = null
     private var resultFile: File? = null
 
+    // Reanudación tras un cambio de batería: se retoma desde el inicio de la cara interrumpida (ver ResumePlan)
+    /** Inspección sin terminar de esta turbina guardada en disco; se ofrece al abrir y al pulsar el botón principal. */
+    private var resumeOffered: ResumeState? = null
+    /** El piloto aceptó reanudar: se mide solo el buje y se vuela lo que falta. */
+    private var resuming: ResumeState? = null
+    /** Corrimiento (este, norte, arriba) entre el buje guardado y el medido ahora. */
+    private var resumeShift: Vec3? = null
+    /** Las 5 medidas con las que se calculó el plan en vuelo (al reanudar, las originales). */
+    private var flownMeasurements: Map<TurbineMeasurementLocation, TurbineMeasurementPoint>? = null
+    /** Fotos del plan completo anteriores al tramo en vuelo, y total del plan completo. */
+    private var seqOffset = 0
+    private var totalPhotos = 0
+    private var previousResultFiles: List<String> = emptyList()
+    private val resumeFile by lazy {
+        fun safe(s: String?) = (s ?: "x").replace(Regex("[^A-Za-z0-9_-]+"), "_")
+        File(File(filesDir, "onestop_resume").apply { mkdirs() }, "${safe(projectId)}_${safe(turbineName)}.json")
+    }
+
     private val measurements = LinkedHashMap<TurbineMeasurementLocation, TurbineMeasurementPoint?>()
     private val aimedPoints = HashMap<TurbineMeasurementLocation, GeoPoint>()
     private var plan: MissionPlan? = null
@@ -256,6 +281,8 @@ class OneStopFlightActivity : AppCompatActivity() {
         hubHeightM = hub
         flightLog.start()
         turbineJob = turbineStore.loadJob(projectId)
+        rtkOptIn = turbineStore.loadRtkOptIn(projectId)
+        rtkMonitor.start()
 
         // Dron y cámara del enlace actual (el simulador DJI puede no reportarlos)
         val setup = DroneDetector.resolveSetup(DroneCatalog.fromAssets(this), turbineStore)
@@ -274,7 +301,7 @@ class OneStopFlightActivity : AppCompatActivity() {
 
         droneState = DroneStateProvider()
         gateway = SignedMissionGateway(
-            DjiMissionPort(this, aircraft.copy(gimbalSettleHoverS = captureProfile.gimbalSettleHoverS)),
+            DjiMissionPort(this, aircraft.copy(gimbalSettleHoverS = captureProfile.gimbalSettleHoverS, photoSettleHoverS = captureProfile.photoSettleHoverS)),
             SafetyLimits(maxSpeedMps = 5.0, maxWaypoints = 3000, maxGimbalUp = 90.0, maxGimbalDown = 90.0),
             // TODO: sustituir por una clave del Android Keystore; esta vive solo en memoria y por sesión.
             ByteArray(32).also { SecureRandom().nextBytes(it) },
@@ -292,6 +319,88 @@ class OneStopFlightActivity : AppCompatActivity() {
         escucharSticks()
         escucharBotonesBrillo()
         prepararCamara()
+        cargarReanudacion()
+        if (resumeOffered != null) ofrecerReanudacion()
+    }
+
+    // ==========================================
+    // REANUDACIÓN TRAS CAMBIO DE BATERÍA
+    // ==========================================
+    /** Lee del disco la inspección sin terminar de esta turbina, si sigue siendo válida (mismo equipo, < 24 h). */
+    private fun cargarReanudacion() {
+        resumeOffered = runCatching { resumeFile.takeIf { it.exists() }?.readText()?.let(ResumeState::fromJson) }.getOrNull()
+            ?.takeIf { it.matches(projectId, turbineName, equipmentKey, cameraFov, bladeLengthM, hubHeightM,
+                blade12Label, blade4Label, blade8Label, System.currentTimeMillis()) }
+    }
+
+    private fun borrarReanudacion() {
+        resumeOffered = null
+        runCatching { resumeFile.delete() }
+    }
+
+    /** Pregunta si se reanuda la inspección guardada o se empieza de nuevo. Reanudar: se mide solo el buje. */
+    private fun ofrecerReanudacion() {
+        val st = resumeOffered ?: return
+        val hora = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(st.savedAtMs))
+        AlertDialog.Builder(this)
+            .setTitle(R.string.onestop_resume_title)
+            .setMessage(getString(R.string.onestop_resume_message, hora, st.lastSeq, st.totalPhotos))
+            .setCancelable(false)
+            .setPositiveButton(R.string.onestop_resume_yes) { _, _ ->
+                resuming = st
+                resumeOffered = null
+                previousResultFiles = st.resultFiles
+                measurements.clear()
+                aimedPoints.clear()
+                measureIndex = 0
+                inspectionState = InspectionState.MEASURE
+                mostrarPasoDeMedicion()
+                tvInfo.setText(R.string.onestop_resume_measure_hub)
+                tvInfo.visibility = View.VISIBLE
+            }
+            .setNegativeButton(R.string.onestop_resume_no) { _, _ -> borrarReanudacion() }
+            .show()
+    }
+
+    /**
+     * Buje medido de nuevo al reanudar: las medidas guardadas se trasladan esa diferencia (para la comprobación de
+     * trayecto y el visor) y se calcula el plan. Si el buje cae demasiado lejos del anterior, se pide repetir.
+     */
+    private fun aplicarReanudacion(st: ResumeState, newHub: TurbineMeasurementPoint) {
+        val shifted = ResumePlan.shiftToNewHub(st.measurements, newHub)
+        if (shifted.shift.norm > ResumePlan.MAX_SHIFT_M) {
+            tvInfo.text = getString(R.string.onestop_resume_shift_too_big, shifted.shift.norm, ResumePlan.MAX_SHIFT_M)
+            tvInfo.visibility = View.VISIBLE
+            return
+        }
+        resumeShift = shifted.shift
+        measurements.clear()
+        measurements.putAll(shifted.measurements)
+        val origin = DroneLocationHelper.worldOrigin(shifted.measurements.getValue(TurbineMeasurementLocation.SPINNER).droneLocation)
+        aimedPoints.clear()
+        shifted.measurements.forEach { (k, m) -> aimedPoints[k] = m.toGeo(origin) }
+        measureIndex = MEASURE_ORDER.size
+        tvInfo.visibility = View.GONE
+        calcularPlan()
+    }
+
+    private fun bladeLabel(b: BladePosition) = when (b) {
+        BladePosition.TWELVE -> blade12Label
+        BladePosition.FOUR -> blade4Label
+        BladePosition.EIGHT -> blade8Label
+        BladePosition.UNDEFINED -> "?"
+    }
+
+    /** Guarda en disco lo necesario para reanudar: las medidas del plan y la última foto guardada. */
+    private fun guardarReanudacion() {
+        val rec = photoRecord ?: return
+        val m = flownMeasurements ?: return
+        val st = ResumeState(
+            System.currentTimeMillis(), projectId, turbineName, equipmentKey, cameraFov, planUsesRtk, bladeLengthM, hubHeightM,
+            blade12Label, blade4Label, blade8Label, m, rec.lastCapturedSeq, totalPhotos,
+            (previousResultFiles + listOfNotNull(resultFile?.name)).distinct(),
+        )
+        runCatching { resumeFile.writeText(st.toJson().toString()) }
     }
 
     /** C1 oscurece y C2 aclara las fotos, en cualquier momento (también con la misión en vuelo). */
@@ -686,7 +795,7 @@ class OneStopFlightActivity : AppCompatActivity() {
     private fun configurarBotonPrincipal() {
         btnAction.setOnClickListener {
             when (inspectionState) {
-                InspectionState.ID_PHOTO -> {
+                InspectionState.ID_PHOTO -> if (resumeOffered != null) ofrecerReanudacion() else {
                     tvStatus.setText(R.string.onestop_status_saving_photo)
                     dispararFoto("ID", "ID", CameraMode.PHOTO_NORMAL) {
                         runOnUiThread {
@@ -842,6 +951,9 @@ class OneStopFlightActivity : AppCompatActivity() {
             tvInfo.visibility = View.GONE
         }
 
+        // Reanudación: solo se mide el buje; las otras 4 medidas son las guardadas.
+        resuming?.let { aplicarReanudacion(it, point); return }
+
         measurements[target] = point
         aimedPoints[target] = aimed
         if (target == TurbineMeasurementLocation.SPINNER) avisarCasaCercana(aimed)
@@ -884,44 +996,92 @@ class OneStopFlightActivity : AppCompatActivity() {
         tvStatus.setText(R.string.onestop_status_planning)
         pintarPasos()
 
-        val spinnerMeasure = measurements.getValue(TurbineMeasurementLocation.SPINNER)!!
+        // Al reanudar se planifica con las medidas guardadas (sale el plan idéntico) y luego se traslada entero.
+        val resume = resuming
+        val shift = resumeShift
+        val planMeasurements: Map<TurbineMeasurementLocation, TurbineMeasurementPoint?> =
+            if (resume != null && shift != null) resume.measurements else LinkedHashMap(measurements)
+        val spinnerMeasure = planMeasurements.getValue(TurbineMeasurementLocation.SPINNER)!!
         // Longitud de pala (app) + altura de buje (piloto) + dimensiones del job; lo que falte queda genérico.
         val dims = TurbineDimensionsBuilder.build(bladeLengthM, hubHeightM, turbineJob)
         val definition = InspectionDefinition()
+        // Holguras cortas solo si el piloto lo pidió (Cargar JOB) y el dron confirma el RTK ahora mismo.
+        val rtkDecision = RtkMode.decide(rtkOptIn, rtkMonitor.status)
+        // El tramo reanudado usa las mismas holguras que el plan original; si eran las de RTK, el dron debe confirmarlo.
+        if (resume != null && resume.usesRtk && rtkDecision != RtkDecision.CONFIRMED) {
+            reiniciarCalibracion(getString(R.string.onestop_resume_needs_rtk)); return
+        }
+        val usesRtk = resume?.usesRtk ?: rtkDecision.usesRtkMargins
 
         scope.launch {
             try {
-                val result = withContext(Dispatchers.Default) {
+                val full = withContext(Dispatchers.Default) {
                     MissionPipeline.plan(
                         firstDroneLocation = spinnerMeasure.droneLocation,
-                        measurements = measurements,
+                        measurements = planMeasurements,
                         dimensions = dims,
                         definition = definition,
                         bladeTwistInput = BladeTwist.default(),
                         cam = cameraFov,
                         gimbal = GimbalLimits(),
-                        rtkSetting = null,
+                        rtkSetting = usesRtk,
                         stopAtEach = captureProfile.stopAtEachWaypoint,
                         blade4 = ComponentIndex.valueOf(blade4Label),
                         blade12 = ComponentIndex.valueOf(blade12Label),
                         blade8 = ComponentIndex.valueOf(blade8Label),
                     )
                 }
+                var result = full
+                var resumeNote: String? = null
+                if (resume != null && shift != null) {
+                    val moved = ResumePlan.translate(full, shift)
+                    val start = ResumePlan.startIndex(moved.waypoints, resume.lastSeq)
+                    val key = ResumePlan.pendingPath(moved.waypoints, resume.lastSeq)
+                    if (start == null || key == null) {
+                        resuming = null
+                        borrarReanudacion()
+                        reiniciarEstadoCompleto()
+                        tvStatus.setText(R.string.onestop_status_photo)
+                        tvInfo.setText(R.string.onestop_resume_nothing_left)
+                        tvInfo.visibility = View.VISIBLE
+                        return@launch
+                    }
+                    seqOffset = ResumePlan.photosBefore(moved.waypoints, start)
+                    totalPhotos = PlannedPhoto.fromPlan(moved.waypoints).size
+                    result = ResumePlan.slice(moved, start)
+                    resumeNote = getString(R.string.onestop_resume_summary, bladeLabel(key.blade), key.path.name, totalPhotos - seqOffset, totalPhotos, shift.norm)
+                } else {
+                    seqOffset = 0
+                    totalPhotos = PlannedPhoto.fromPlan(full.waypoints).size
+                    previousResultFiles = emptyList()
+                }
+                flownMeasurements = planMeasurements.mapValues { it.value!! }
                 val missionId = "onestop_${System.currentTimeMillis()}"
                 val missionPlan = gateway.seal(
                     MissionMapper.toMissionPlan(missionId, definition.inspectionVelocity, result.waypoints)
                 )
                 dimensions = dims
                 plan = missionPlan
+                planUsesRtk = usesRtk
                 firstWaypoint = missionPlan.waypoints.first().position
 
                 inspectionState = InspectionState.BRIGHTNESS
                 tvStatus.setText(R.string.onestop_status_brightness)
-                tvInfo.text = getString(R.string.onestop_plan_summary, missionPlan.waypoints.size, result.rotorIndexAngleDeg)
+                tvInfo.text = getString(R.string.onestop_plan_summary, missionPlan.waypoints.size, result.rotorIndexAngleDeg) + "\n" +
+                    getString(when {
+                        usesRtk -> R.string.onestop_plan_mode_rtk
+                        resume == null && rtkDecision == RtkDecision.NOT_CONFIRMED -> R.string.onestop_plan_mode_rtk_unconfirmed
+                        else -> R.string.onestop_plan_mode_no_rtk
+                    }) + (resumeNote?.let { "\n" + it } ?: "")
                 tvInfo.visibility = View.VISIBLE
                 layoutBrightness.visibility = View.VISIBLE
                 btnAction.setImageResource(android.R.drawable.ic_media_play)
                 // El vídeo sigue en el gran angular hasta que el plan esté cargado en el dron (ver iniciarMision).
+                // Con exposición manual el texto de arriba lo ocupa el escalón: el modo RTK se avisa aparte.
+                if (resumeNote != null) Toast.makeText(this@OneStopFlightActivity, resumeNote, Toast.LENGTH_LONG).show()
+                else if (rtkDecision != RtkDecision.OFF) Toast.makeText(this@OneStopFlightActivity,
+                    if (rtkDecision == RtkDecision.CONFIRMED) R.string.onestop_plan_mode_rtk else R.string.onestop_plan_mode_rtk_unconfirmed,
+                    Toast.LENGTH_LONG).show()
                 if (captureProfile.manualExposure) aplicarExposicion()
                 mostrarPlan(result)
                 planResult = result
@@ -1082,15 +1242,19 @@ class OneStopFlightActivity : AppCompatActivity() {
         val header = linkedMapOf<String, Any?>(
             "app" to "Nexus App", "appVersion" to BuildConfig.VERSION_NAME, "inspectionDate" to isoUtc(Date()),
             "project" to projectId, "turbine" to turbineName, "pilot" to prefs.getString("pilot_name", null),
-            "drone" to equipmentKey, "lens" to captureProfile.lens.name,
+            "drone" to equipmentKey, "lens" to captureProfile.lens.name, "rtk" to planUsesRtk,
             "hubHeight" to hubHeightM, "bladeLength" to bladeLengthM, "rotorIndexAngle" to result.rotorIndexAngleDeg,
             "blade12h" to blade12Label, "blade4h" to blade4Label, "blade8h" to blade8Label,
             "photoOrder" to "Palas 4h, 12h, 8h; caras LE (raíz→punta), SS (punta→raíz), TE (raíz→punta), PS (punta→raíz)",
+            // Vuelo de la inspección (2+ = reanudado tras cambio de batería): `seq` sigue la numeración del plan completo.
+            "flight" to previousResultFiles.size + 1, "firstSeq" to seqOffset + 1, "totalPlannedPhotos" to totalPhotos,
+            "previousFlights" to org.json.JSONArray(previousResultFiles),
         )
-        photoRecord = PhotoRecord(missionId, folder, PlannedPhoto.fromPlan(result.waypoints), header)
+        photoRecord = PhotoRecord(missionId, folder, PlannedPhoto.fromPlan(result.waypoints, firstSeq = seqOffset + 1), header)
         val safeName = (turbineName ?: "turbina").replace(Regex("[^A-Za-z0-9_-]+"), "_")
         resultFile = File(getExternalFilesDir("inspecciones"), "${safeName}_$folder.json")
         guardarResultado(finished = false)
+        guardarReanudacion()
         captureFeed.start { saved -> runOnUiThread { registrarFoto(saved) } }
     }
 
@@ -1110,6 +1274,7 @@ class OneStopFlightActivity : AppCompatActivity() {
         )
         val match = rec.assign(capture)
         guardarResultado(finished = false)
+        guardarReanudacion()
     }
 
     /** Cierra el registro (fin, aborto o paro): guarda el archivo y quita los sufijos de carpeta y archivo de la cámara. */
@@ -1230,6 +1395,10 @@ class OneStopFlightActivity : AppCompatActivity() {
         aimedPoints.clear()
         plan = null
         measureIndex = 0
+        resuming = null
+        resumeShift = null
+        // Misión interrumpida (aborto, paro o batería): al pulsar el botón principal se ofrece reanudarla.
+        cargarReanudacion()
         inspectionState = InspectionState.ID_PHOTO
         tvInfo.visibility = View.GONE
         pintarPasos()
@@ -1242,6 +1411,8 @@ class OneStopFlightActivity : AppCompatActivity() {
      */
     private fun finalizarMision() {
         cerrarRegistroFotos(finished = true)
+        resuming = null
+        borrarReanudacion()
         mainHandler.removeCallbacks(safetyLoop)
         inspectionState = InspectionState.FINISHED
         setResult(RESULT_OK, Intent().apply {
@@ -1277,6 +1448,8 @@ class OneStopFlightActivity : AppCompatActivity() {
                 droneState.laserDistance.toDouble(), droneState.visionDistance.toDouble(), droneState.towerDistance.toDouble(),
             )
             if (tooClose) pausarPorSeguridad(getString(R.string.onestop_status_proximity, proximityGuard.closestM ?: 0.0))
+            // Plan hecho con holguras de RTK y el RTK ya no está: a esa distancia no se sigue sin que el piloto decida.
+            if (RtkMode.shouldPause(planUsesRtk, rtkMonitor.status)) pausarPorSeguridad(getString(R.string.onestop_status_rtk_lost))
             mainHandler.postDelayed(this, LOOP_PERIOD_MS)
         }
     }
@@ -1513,6 +1686,7 @@ class OneStopFlightActivity : AppCompatActivity() {
         WaypointMissionManager.getInstance().removeWaypointMissionExecuteStateListener(missionStateListener)
         KeyManager.getInstance().cancelListen(this)
         flightLog.stop()
+        rtkMonitor.stop()
         // Si se cierra con el dron retenido tras un paro, se le devuelve el control al mando.
         if (emergencyStop.state == EmergencyStopController.State.HOLDING) {
             CoroutineScope(SupervisorJob() + Dispatchers.Main).launch { runCatching { emergencyPort.releaseHold() } }

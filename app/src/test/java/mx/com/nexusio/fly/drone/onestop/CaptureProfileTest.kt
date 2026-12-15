@@ -16,7 +16,8 @@ class CaptureProfileTest {
         assertTrue(p.mechanicalShutter)
         assertTrue(p.dewarping)
         assertEquals(0.0, p.gimbalSettleHoverS, 0.0)
-        assertFalse(p.stopAtEachWaypoint)
+        assertTrue(p.stopAtEachWaypoint)
+        assertEquals(1.0, p.photoSettleHoverS, 0.0)
         assertEquals(null, p.zoomRatio)
         assertEquals(
             listOf("ISO 100 · 1/1000 s · f/8", "ISO 100 · 1/800 s · f/8", "ISO 100 · 1/640 s · f/8",
@@ -57,7 +58,16 @@ class CaptureProfileTest {
         val p = CaptureProfile.forEquipment("Mavic_3T", null)
         assertFalse(p.manualExposure)
         assertTrue(CameraSetup.preparation(p).isEmpty())
-        assertTrue(CaptureProfile.forEquipment("Matrice_400", "Zenmuse_P1").stopAtEachWaypoint)   // como el original
+    }
+
+    @Test
+    fun everyDroneStopsAndSettlesBeforeEachPhoto() {
+        // Single Stop: el dron se detiene en cada foto y espera 1 s antes de disparar, con cualquier equipo.
+        for ((drone, payload) in listOf("Mavic_3E" to null, "Matrice_4E" to null, "Matrice_400" to "Zenmuse_P1", "Mavic_3T" to null, "Matrice_350_RTK" to "Zenmuse_P1")) {
+            val p = CaptureProfile.forEquipment(drone, payload)
+            assertTrue(drone, p.stopAtEachWaypoint)
+            assertEquals(drone, 1.0, p.photoSettleHoverS, 0.0)
+        }
     }
 
     @Test

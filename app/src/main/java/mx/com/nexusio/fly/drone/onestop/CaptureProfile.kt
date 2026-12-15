@@ -15,7 +15,8 @@ data class ExposureStep(val iso: Int, val shutterDenominator: Int, val aperture:
  * (`DroneAndCameraConfiguration`, `DroneSettingsFactory`, `CameraSettingsController`, `ExposureSettingsList*`,
  * `WaypointMissionConverter`).
  *
- * El dron vuela sin parar entre waypoints y dispara al pasar (ver `KmzWaylineWriter`); la calidad se protege con:
+ * El dron se detiene en cada foto y espera [CaptureProfile.photoSettleHoverS] antes de disparar (método Single Stop; la
+ * app auditada dispara al pasar salvo con el Matrice 400). Además la calidad se protege con:
  * - Mavic 3E: gran angular con obturador MECÁNICO (sin rolling shutter) y corrección de distorsión de la lente.
  * - Matrice 4E: tele media (zoom 3×, ~70 mm, 48 MP) con obturador electrónico; para no emborronar usa velocidades
  *   muy rápidas (hasta 1/8000 s) y una pausa de 1 s tras mover el gimbal antes de disparar.
@@ -36,8 +37,10 @@ data class CaptureProfile(
     val dewarping: Boolean = false,
     /** Pausa entre girar el gimbal y disparar (s). */
     val gimbalSettleHoverS: Double = 0.0,
-    /** Parar en todos los waypoints (el original solo lo hace con el Matrice 400). */
-    val stopAtEachWaypoint: Boolean = false,
+    /** Parar en todos los waypoints con foto (el original solo lo hace con el Matrice 400). */
+    val stopAtEachWaypoint: Boolean = true,
+    /** Pausa (s) con el dron ya detenido antes de cada foto, para que deje de moverse. */
+    val photoSettleHoverS: Double = 1.0,
     /** Escalones de exposición, de más oscuro a más claro; vacío = exposición automática (+/- ajusta la compensación EV). */
     val exposureSteps: List<ExposureStep> = emptyList(),
 ) {
@@ -77,7 +80,6 @@ data class CaptureProfile(
         fun forEquipment(droneKey: String, payload: String?): CaptureProfile = when (droneKey) {
             "Mavic_3E" -> MAVIC_3E
             "Matrice_4E" -> MATRICE_4E
-            "Matrice_400" -> CaptureProfile(stopAtEachWaypoint = true)
             else -> CaptureProfile()
         }
     }

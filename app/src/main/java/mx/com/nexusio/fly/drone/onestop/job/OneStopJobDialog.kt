@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.Spinner
 import android.widget.TextView
@@ -64,6 +65,7 @@ class OneStopJobDialog(
     private lateinit var root: View
     private lateinit var etHub: EditText
     private lateinit var btnConfirm: Button
+    private lateinit var cbRtk: CheckBox
     private lateinit var spinnerDrone: Spinner
     private lateinit var spinnerPayload: Spinner
     private lateinit var spinnerLens: Spinner
@@ -99,6 +101,8 @@ class OneStopJobDialog(
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
 
+        cbRtk = root.findViewById(R.id.cb_job_rtk)
+        cbRtk.isChecked = store.loadRtkOptIn(projectId)
         store.loadHubHeight(projectId)?.let { etHub.setText(trimmed(it)) }
         etHub.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -398,6 +402,7 @@ class OneStopJobDialog(
     private fun confirm() {
         val hub = validateHub(showEmptyError = true) ?: return
         store.saveHubHeight(projectId, hub)
+        store.saveRtkOptIn(projectId, cbRtk.isChecked)
 
         // Guarda la elección manual de dron/cámara solo cuando la detección no bastó
         when (val d = detection) {

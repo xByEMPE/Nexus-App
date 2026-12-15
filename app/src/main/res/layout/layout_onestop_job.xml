@@ -131,6 +131,25 @@
                     android:visibility="gone" />
             </LinearLayout>
 
+            <!-- RTK: opción manual; solo cuenta si el dron lo confirma al planificar -->
+            <LinearLayout style="@style/OneStopJobCard">
+                <TextView style="@style/OneStopJobSection" android:text="@string/onestop_job_section_rtk" />
+                <CheckBox
+                    android:id="@+id/cb_job_rtk"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/onestop_job_rtk_option"
+                    android:textColor="@color/nx_fg"
+                    android:textSize="14sp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/onestop_job_rtk_help"
+                    android:textColor="@color/nx_fg_muted"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
             <!-- Dron detectado al enlazar -->
             <LinearLayout style="@style/OneStopJobCard">
                 <TextView style="@style/OneStopJobSection" android:text="@string/onestop_job_section_drone" />

@@ -32,12 +32,15 @@ data class PlannedPhoto(
     val yawDeg: Double,
 ) {
     companion object {
-        /** Fotos en el orden en que las dispara el KMZ: waypoint a waypoint y, dentro de cada uno, acción a acción. */
-        fun fromPlan(waypoints: List<WaypointGeo>): List<PlannedPhoto> {
+        /**
+         * Fotos en el orden en que las dispara el KMZ: waypoint a waypoint y, dentro de cada uno, acción a acción.
+         * [firstSeq] > 1 en un tramo reanudado: la numeración sigue la del plan completo.
+         */
+        fun fromPlan(waypoints: List<WaypointGeo>, firstSeq: Int = 1): List<PlannedPhoto> {
             val out = ArrayList<PlannedPhoto>()
             waypoints.forEachIndexed { i, w ->
                 for (a in w.waypointActions) if (a.takePhoto) out += PlannedPhoto(
-                    out.size + 1, i, w.componentIndex, w.bladePosition, w.pathIndex,
+                    out.size + firstSeq, i, w.componentIndex, w.bladePosition, w.pathIndex,
                     a.distanceToRoot, a.focusDistance, w.point, a.pitch, a.yaw,
                 )
             }
@@ -83,7 +86,10 @@ class PhotoRecord(
 
     private val captures = HashMap<Int, CaptureInfo>()        // seq → captura
     private val extras = ArrayList<CaptureInfo>()
-    private var lastSeq = 0
+    private var lastSeq = planned.firstOrNull()?.let { it.seq - 1 } ?: 0
+
+    /** Última foto planificada que se guardó (la anterior a la primera del tramo si aún no hay ninguna). */
+    val lastCapturedSeq get() = lastSeq
 
     /**
      * Asigna una foto guardada a su foto planificada. La foto se dispara al llegar al waypoint, pero el aviso de "foto

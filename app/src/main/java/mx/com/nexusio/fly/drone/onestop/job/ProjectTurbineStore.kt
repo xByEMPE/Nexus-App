@@ -35,6 +35,11 @@ class ProjectTurbineStore(private val prefs: SharedPreferences) {
     fun saveManualDrone(droneKey: String) = prefs.edit().putString(KEY_MANUAL_DRONE, droneKey).apply()
     fun loadManualDrone(): String? = prefs.getString(KEY_MANUAL_DRONE, null)
 
+    /** Opción manual del piloto: planificar con las holguras cortas de RTK (por proyecto; apagada por defecto). */
+    fun saveRtkOptIn(projectId: String, enabled: Boolean) = prefs.edit().putBoolean(rtkKey(projectId), enabled).apply()
+    fun loadRtkOptIn(projectId: String?): Boolean = projectId?.let { prefs.getBoolean(rtkKey(it), false) } ?: false
+
+    private fun rtkKey(projectId: String) = "onestop_rtk_$projectId"
     private fun jobKey(projectId: String) = "onestop_job_$projectId"
     private fun hubKey(projectId: String) = "onestop_hub_height_$projectId"
     private fun payloadKey(droneKey: String) = "onestop_payload_$droneKey"
