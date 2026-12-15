@@ -2,6 +2,7 @@ package mx.com.nexusio.fly.drone.onestop
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -56,5 +57,29 @@ class ResultExportTest {
         val notADir = tmp.newFile("Documents")
         val src = tmp.newFile("r.json").apply { writeText("x") }
         assertNull(ResultExport.copyToVisibleFolder(src, notADir))
+    }
+
+    @Test
+    fun acceptsAsIdPhoto_trueInsideWindow() {
+        assertTrue(ResultExport.acceptsAsIdPhoto(1_000L, 1_000L + 5_000L, ResultExport.ID_PHOTO_WINDOW_MS))
+        assertTrue(ResultExport.acceptsAsIdPhoto(1_000L, 1_000L + ResultExport.ID_PHOTO_WINDOW_MS, ResultExport.ID_PHOTO_WINDOW_MS))
+    }
+
+    @Test
+    fun acceptsAsIdPhoto_falseAfterWindow() {
+        assertFalse(ResultExport.acceptsAsIdPhoto(1_000L, 1_000L + ResultExport.ID_PHOTO_WINDOW_MS + 1, ResultExport.ID_PHOTO_WINDOW_MS))
+    }
+
+    @Test
+    fun acceptsAsIdPhoto_falseWhenNotArmed() {
+        assertFalse(ResultExport.acceptsAsIdPhoto(null, 5_000L, ResultExport.ID_PHOTO_WINDOW_MS))
+    }
+
+    @Test
+    fun copyContentToVisibleFolder_writesTheGivenBytes() {
+        val docs = tmp.newFolder("Documents")
+        val out = ResultExport.copyContentToVisibleFolder("r.json", "{\"b\":2}".toByteArray(), docs)
+        assertEquals("{\"b\":2}", out!!.readText())
+        assertEquals(docs.resolve("Nexus/inspecciones/r.json"), out)
     }
 }

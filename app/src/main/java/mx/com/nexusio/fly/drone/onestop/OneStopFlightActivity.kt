@@ -214,6 +214,9 @@ class OneStopFlightActivity : AppCompatActivity() {
     // Foto de identificación: el dron la avisa antes de que exista la cabecera del resultado (se crea al subir la misión)
     private val idPhotoOwner = Any()
     private var idPhotoHeader: org.json.JSONObject? = null
+    @Volatile private var idPhotoArmedAt: Long? = null
+    private val idPhotoDisarm = Runnable { desarmarFotoDeId() }
+    private val pendingExport = java.util.concurrent.atomic.AtomicReference<Pair<String, ByteArray>?>(null)
     // Copia visible del JSON: en un hilo aparte y en orden, para no frenar la UI ni el vuelo
     private val exportExecutor = java.util.concurrent.ThreadPoolExecutor(
         1, 1, 5, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()
@@ -808,7 +811,7 @@ class OneStopFlightActivity : AppCompatActivity() {
                 InspectionState.ID_PHOTO -> if (resumeOffered != null) ofrecerReanudacion() else {
                     tvStatus.setText(R.string.onestop_status_saving_photo)
                     escucharFotoDeId()
-                    dispararFoto("ID", "ID", CameraMode.PHOTO_NORMAL) {
+                    dispararFoto("ID", "ID", CameraMode.PHOTO_NORMAL, onFailed = { desarmarFotoDeId() }) {
                         runOnUiThread {
                             inspectionState = InspectionState.MEASURE
                             measureIndex = 0
@@ -1263,6 +1266,7 @@ class OneStopFlightActivity : AppCompatActivity() {
         )
         // La foto de ID solo se toma en el vuelo 1; si ya llegó, va en la cabecera (si llega después, ver escucharFotoDeId).
         resultHeader = header
+        if (!ResultExport.acceptsAsIdPhoto(idPhotoArmedAt, SystemClock.elapsedRealtime())) desarmarFotoDeId()
         if (previousResultFiles.isEmpty()) idPhotoHeader?.let { header["idPhoto"] = it }
         photoRecord = PhotoRecord(missionId, folder, PlannedPhoto.fromPlan(result.waypoints, firstSeq = seqOffset + 1), header)
         val safeName = (turbineName ?: "turbina").replace(Regex("[^A-Za-z0-9_-]+"), "_")
@@ -1305,14 +1309,18 @@ class OneStopFlightActivity : AppCompatActivity() {
      * Si la cabecera del resultado ya existe (la foto llegó tarde) se completa y se vuelve a guardar el archivo.
      */
     private fun escucharFotoDeId() {
-        KeyManager.getInstance().cancelListen(idPhotoOwner)
+        desarmarFotoDeId()
+        idPhotoHeader = null
+        idPhotoArmedAt = SystemClock.elapsedRealtime()
+        mainHandler.postDelayed(idPhotoDisarm, ResultExport.ID_PHOTO_WINDOW_MS)
         KeyManager.getInstance().listen(KeyTools.createKey(CameraKey.KeyNewlyGeneratedMediaFile, ComponentIndexType.LEFT_OR_MAIN), idPhotoOwner) { _, info ->
             if (info == null || info.type != MediaFileType.JPEG) return@listen
+            if (!ResultExport.acceptsAsIdPhoto(idPhotoArmedAt, SystemClock.elapsedRealtime())) return@listen
             val t = info.createTime
             val name = if (t?.year != null && info.index != null)
                 PhotoRecord.djiFileName(t.year, t.month ?: 0, t.day ?: 0, t.hour ?: 0, t.minute ?: 0, t.second ?: 0, info.index) else null
             val header = ResultExport.idPhotoHeader(name, info.dir_no, info.file_no, isoUtc(Date())) ?: return@listen
-            KeyManager.getInstance().cancelListen(idPhotoOwner)
+            desarmarFotoDeId()
             runOnUiThread {
                 idPhotoHeader = header
                 val h = resultHeader
@@ -1324,21 +1332,33 @@ class OneStopFlightActivity : AppCompatActivity() {
         }
     }
 
+    /** Deja de esperar la foto de ID (ventana pasada, fallo del disparo, aborto o paro). */
+    private fun desarmarFotoDeId() {
+        idPhotoArmedAt = null
+        mainHandler.removeCallbacks(idPhotoDisarm)
+        KeyManager.getInstance().cancelListen(idPhotoOwner)
+    }
+
     private fun guardarResultado(finished: Boolean) {
         val rec = photoRecord ?: return
         val file = resultFile ?: return
-        runCatching { file.parentFile?.mkdirs(); file.writeText(rec.toJson(finished).toString(2)) }
-        copiarResultadoVisible(file)
+        val text = rec.toJson(finished).toString(2)
+        runCatching { file.parentFile?.mkdirs(); file.writeText(text) }
+        copiarResultadoVisible(file.name, text.toByteArray(Charsets.UTF_8))
     }
 
-    /** Copia del JSON en `Documents/Nexus/inspecciones` (visible por USB). Un fallo solo se registra. */
-    private fun copiarResultadoVisible(file: File) {
+    /** Copia del JSON en `Documents/Nexus/inspecciones` (visible por USB). Solo corre la última pendiente; un fallo solo se registra. */
+    private fun copiarResultadoVisible(name: String, content: ByteArray) {
         val ctx = applicationContext
+        pendingExport.set(name to content)
         exportExecutor.execute {
-            val ok = runCatching {
-                ResultExport.exportVisible(ctx, file, android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS))
-            }.getOrDefault(false)
-            if (!ok) Log.w("OneStop", "No se pudo copiar el resultado a Documents/Nexus/inspecciones")
+            val job = pendingExport.getAndSet(null) ?: return@execute
+            try {
+                val ok = ResultExport.exportVisible(ctx, job.first, job.second, android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS))
+                if (!ok) Log.w("OneStop", "No se pudo copiar el resultado a Documents/Nexus/inspecciones")
+            } catch (t: Throwable) {
+                Log.w("OneStop", "No se pudo copiar el resultado a Documents/Nexus/inspecciones: ${t.message}")
+            }
         }
     }
 
@@ -1367,6 +1387,7 @@ class OneStopFlightActivity : AppCompatActivity() {
      * stick no está en el centro, el dron se queda quieto hasta que vuelven todos (ver [EmergencyStopController]).
      */
     private fun ejecutarParoEmergencia() {
+        desarmarFotoDeId()
         if (emergencyStop.state != EmergencyStopController.State.IDLE) return
         if (inspectionState != InspectionState.UPLOADING && inspectionState != InspectionState.FLYING) return
         inspectionState = InspectionState.EMERGENCY
@@ -1421,6 +1442,7 @@ class OneStopFlightActivity : AppCompatActivity() {
     }
 
     private fun abortarMision() {
+        desarmarFotoDeId()
         cerrarRegistroFotos(finished = false)
         btnEmergency.visibility = View.GONE
         mainHandler.removeCallbacks(safetyLoop)
@@ -1698,7 +1720,7 @@ class OneStopFlightActivity : AppCompatActivity() {
         avisarFallosCamara(CameraSetup.apply(cameraPort, CameraSetup.measurementLens(captureProfile)))
     }
 
-    private fun dispararFoto(dirSuffix: String?, fileSuffix: String, mode: CameraMode, onComplete: () -> Unit) {
+    private fun dispararFoto(dirSuffix: String?, fileSuffix: String, mode: CameraMode, onFailed: (() -> Unit)? = null, onComplete: () -> Unit) {
         scope.launch { mantenerGranAngular() }
         KeyManager.getInstance().setValue(KeyTools.createKey(CameraKey.KeyCameraMode, ComponentIndexType.LEFT_OR_MAIN), mode, object : CommonCallbacks.CompletionCallback {
             override fun onSuccess() {
@@ -1725,7 +1747,7 @@ class OneStopFlightActivity : AppCompatActivity() {
                     }
                 }, 500)
             }
-            override fun onFailure(error: IDJIError) { onComplete() }
+            override fun onFailure(error: IDJIError) { onFailed?.invoke(); onComplete() }
         })
     }
 
