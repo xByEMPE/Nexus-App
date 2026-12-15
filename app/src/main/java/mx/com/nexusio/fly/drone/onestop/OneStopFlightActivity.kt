@@ -94,6 +94,7 @@ import dji.sdk.keyvalue.key.RemoteControllerKey
 import dji.sdk.keyvalue.value.camera.CameraExposureCompensation
 import dji.sdk.keyvalue.value.camera.CameraMode
 import dji.sdk.keyvalue.value.camera.CustomExpandNameSettings
+import dji.sdk.keyvalue.value.camera.MediaFileType
 import dji.sdk.keyvalue.value.common.ComponentIndexType
 import dji.sdk.keyvalue.value.common.EnCodingType
 import dji.sdk.keyvalue.value.common.RelativePosition
@@ -208,6 +209,15 @@ class OneStopFlightActivity : AppCompatActivity() {
     private val captureFeed = DjiCaptureFeed()
     private var photoRecord: PhotoRecord? = null
     private var resultFile: File? = null
+    private var resultHeader: MutableMap<String, Any?>? = null
+
+    // Foto de identificación: el dron la avisa antes de que exista la cabecera del resultado (se crea al subir la misión)
+    private val idPhotoOwner = Any()
+    private var idPhotoHeader: org.json.JSONObject? = null
+    // Copia visible del JSON: en un hilo aparte y en orden, para no frenar la UI ni el vuelo
+    private val exportExecutor = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 5, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()
+    ).apply { allowCoreThreadTimeOut(true) }
 
     // Reanudación tras un cambio de batería: se retoma desde el inicio de la cara interrumpida (ver ResumePlan)
     /** Inspección sin terminar de esta turbina guardada en disco; se ofrece al abrir y al pulsar el botón principal. */
@@ -797,6 +807,7 @@ class OneStopFlightActivity : AppCompatActivity() {
             when (inspectionState) {
                 InspectionState.ID_PHOTO -> if (resumeOffered != null) ofrecerReanudacion() else {
                     tvStatus.setText(R.string.onestop_status_saving_photo)
+                    escucharFotoDeId()
                     dispararFoto("ID", "ID", CameraMode.PHOTO_NORMAL) {
                         runOnUiThread {
                             inspectionState = InspectionState.MEASURE
@@ -1250,6 +1261,9 @@ class OneStopFlightActivity : AppCompatActivity() {
             "flight" to previousResultFiles.size + 1, "firstSeq" to seqOffset + 1, "totalPlannedPhotos" to totalPhotos,
             "previousFlights" to org.json.JSONArray(previousResultFiles),
         )
+        // La foto de ID solo se toma en el vuelo 1; si ya llegó, va en la cabecera (si llega después, ver escucharFotoDeId).
+        resultHeader = header
+        if (previousResultFiles.isEmpty()) idPhotoHeader?.let { header["idPhoto"] = it }
         photoRecord = PhotoRecord(missionId, folder, PlannedPhoto.fromPlan(result.waypoints, firstSeq = seqOffset + 1), header)
         val safeName = (turbineName ?: "turbina").replace(Regex("[^A-Za-z0-9_-]+"), "_")
         resultFile = File(getExternalFilesDir("inspecciones"), "${safeName}_$folder.json")
@@ -1286,10 +1300,46 @@ class OneStopFlightActivity : AppCompatActivity() {
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch { captureFeed.resetNames() }
     }
 
+    /**
+     * Escucha el JPEG de la foto de ID (`dispararFoto("ID", "ID", …)`) y guarda su nombre, carpeta, número y hora.
+     * Si la cabecera del resultado ya existe (la foto llegó tarde) se completa y se vuelve a guardar el archivo.
+     */
+    private fun escucharFotoDeId() {
+        KeyManager.getInstance().cancelListen(idPhotoOwner)
+        KeyManager.getInstance().listen(KeyTools.createKey(CameraKey.KeyNewlyGeneratedMediaFile, ComponentIndexType.LEFT_OR_MAIN), idPhotoOwner) { _, info ->
+            if (info == null || info.type != MediaFileType.JPEG) return@listen
+            val t = info.createTime
+            val name = if (t?.year != null && info.index != null)
+                PhotoRecord.djiFileName(t.year, t.month ?: 0, t.day ?: 0, t.hour ?: 0, t.minute ?: 0, t.second ?: 0, info.index) else null
+            val header = ResultExport.idPhotoHeader(name, info.dir_no, info.file_no, isoUtc(Date())) ?: return@listen
+            KeyManager.getInstance().cancelListen(idPhotoOwner)
+            runOnUiThread {
+                idPhotoHeader = header
+                val h = resultHeader
+                if (h != null && previousResultFiles.isEmpty() && photoRecord != null) {
+                    h["idPhoto"] = header
+                    guardarResultado(finished = false)
+                }
+            }
+        }
+    }
+
     private fun guardarResultado(finished: Boolean) {
         val rec = photoRecord ?: return
         val file = resultFile ?: return
         runCatching { file.parentFile?.mkdirs(); file.writeText(rec.toJson(finished).toString(2)) }
+        copiarResultadoVisible(file)
+    }
+
+    /** Copia del JSON en `Documents/Nexus/inspecciones` (visible por USB). Un fallo solo se registra. */
+    private fun copiarResultadoVisible(file: File) {
+        val ctx = applicationContext
+        exportExecutor.execute {
+            val ok = runCatching {
+                ResultExport.exportVisible(ctx, file, android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS))
+            }.getOrDefault(false)
+            if (!ok) Log.w("OneStop", "No se pudo copiar el resultado a Documents/Nexus/inspecciones")
+        }
     }
 
     private fun isoUtc(d: Date) = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(d)
@@ -1685,6 +1735,7 @@ class OneStopFlightActivity : AppCompatActivity() {
         photoHandler.removeCallbacksAndMessages(null)
         WaypointMissionManager.getInstance().removeWaypointMissionExecuteStateListener(missionStateListener)
         KeyManager.getInstance().cancelListen(this)
+        KeyManager.getInstance().cancelListen(idPhotoOwner)
         flightLog.stop()
         rtkMonitor.stop()
         // Si se cierra con el dron retenido tras un paro, se le devuelve el control al mando.
